@@ -7,7 +7,10 @@ import (
 	"strings"
 )
 
-const unitPath = "/etc/systemd/system/power-agent.service"
+const (
+	unitPath = "/etc/systemd/system/power-agent.service"
+	oldAvahi = "/etc/avahi/services/power-agent.service"
+)
 
 func DefaultPaths() Paths {
 	// El token mantiene la ruta del agente Python para que una actualizacion lo conserve.
@@ -71,6 +74,10 @@ func Install(o InstallOptions) error {
 	}
 	if err := runCmd("systemctl", "enable", "--now", Name); err != nil {
 		return err
+	}
+	// El anuncio mDNS del agente Python apuntaba al dashboard en la LAN, que ya no existe.
+	if err := os.Remove(oldAvahi); err == nil {
+		fmt.Println("==> anuncio mDNS antiguo eliminado:", oldAvahi)
 	}
 	if _, err := os.Stat("/usr/local/bin/power-agent.py"); err == nil {
 		fmt.Println("AVISO: queda el agente Python antiguo (/usr/local/bin/power-agent.py y")

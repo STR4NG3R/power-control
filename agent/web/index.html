@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>power-agent</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <h1 id="host">power-agent</h1>
+    <p id="meta" class="dim"></p>
+    <p id="status" role="status" aria-live="polite">conectando…</p>
+  </header>
+
+  <main class="grid">
+    <section class="box wide" aria-labelledby="h-nodes">
+      <h2 id="h-nodes">nodos</h2>
+      <div class="scroll"><table id="nodes" aria-labelledby="h-nodes"></table></div>
+      <p id="nodes-empty" class="dim small"></p>
+    </section>
+    <section class="box" aria-labelledby="h-cpu">
+      <h2 id="h-cpu">cpu</h2>
+      <canvas id="cpu-graph" height="70" role="img" aria-label="Historial de uso total de CPU"></canvas>
+      <div id="cpu-total"></div>
+      <div id="cpu-cores" class="cores"></div>
+      <div id="cpu-freq" class="dim small"></div>
+    </section>
+
+    <section class="box" aria-labelledby="h-mem">
+      <h2 id="h-mem">memoria</h2>
+      <div id="mem"></div>
+      <h2 id="h-temp" class="sub">temperaturas</h2>
+      <div id="temps"></div>
+      <div id="power" class="dim small"></div>
+    </section>
+
+    <section class="box" aria-labelledby="h-disk">
+      <h2 id="h-disk">discos</h2>
+      <div id="disks"></div>
+      <div class="scroll"><table id="diskio" aria-labelledby="h-disk"></table></div>
+    </section>
+
+    <section class="box" aria-labelledby="h-net">
+      <h2 id="h-net">red</h2>
+      <div class="scroll"><table id="net" aria-labelledby="h-net"></table></div>
+    </section>
+
+    <section class="box wide" aria-labelledby="h-proc">
+      <h2 id="h-proc">procesos</h2>
+      <div class="scroll"><table id="procs" aria-labelledby="h-proc"></table></div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,28 @@
+# --- Secretos: NUNCA subir ---
+credentials.txt
+.dashboard-credentials
+esphome/secrets.yaml
+*.token
+*.key
+*.pem
+.env
+.env.*
+
+# --- ESPHome (build, caché, binarios) ---
+esphome/.esphome/
+.esphome/
+*.bin
+*.elf
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# --- Editores / sistema ---
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store

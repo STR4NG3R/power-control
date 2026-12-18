@@ -1,0 +1,200 @@
+# Paquete por placa. Se incluye desde power-control.yaml con:
+#   packages:
+#     nas: !include { file: board.yaml, vars: { key: nas, agent: openmediavault, ... } }
+#
+# Variables:
+#   key            prefijo de las entidades (nas -> nas_power, nas_online, nas_method)
+#   agent          id del agente (su hostname) tal como lo anuncia el descubrimiento
+#   relay_pin      GPIO de fabrica del rele (numero, p. ej. 4). Se puede cambiar en caliente con
+#                  la entidad ${key}_gpio; este valor se usa si no hay uno guardado o es invalido.
+#   wol_mac        MAC para Wake-on-LAN (si la placa no lo soporta, el metodo "wol" no hara nada)
+#   method         metodo inicial: "relay" | "wol" | "wol+relay" (se puede cambiar en caliente)
+#   off_delay      margen entre "dejo de responder" y "cortar energia"
+#
+# Metodos de encendido / apagado:
+#   relay      ON: reconecta energia (la placa debe arrancar al recibir corriente)
+#              OFF: apagado ordenado via agente y, luego, corta energia
+#   wol        ON: envia magic packets      OFF: apagado ordenado; NO corta energia
+#   wol+relay  ON: reconecta energia y ademas envia magic packets
+#              OFF: igual que relay
+
+switch:
+  # Rele: el pin lo decide el numero ${key}_gpio en tiempo de ejecucion (ver power_discovery).
+  # ON = energia CORTADA. Al arrancar NO se acciona (fail-safe: energia conectada).
+  - platform: template
+    id: ${key}_cut
+    internal: true
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: 'id(disc).set_relay("${key}", true);'
+    turn_off_action:
+      - lambda: 'id(disc).set_relay("${key}", false);'
+
+  - platform: template
+    id: ${key}_power
+    name: ${key}_power
+    # El estado sale de un global: al arrancar NO se ejecuta ninguna accion
+    # (con restore_mode ALWAYS_ON se enviaria WoL en cada reinicio del ESP32).
+    lambda: 'return id(${key}_power_state);'
+    restore_mode: DISABLED
+    turn_on_action:
+      - script.execute: ${key}_on
+    turn_off_action:
+      - script.execute: ${key}_safe_off
+
+button:
+  - platform: wake_on_lan
+    id: ${key}_wol
+    name: ${key}_wol
+    target_mac_address: ${wol_mac}
+
+select:
+  - platform: template
+    id: ${key}_method
+    name: ${key}_method
+    options: ["relay", "wol", "wol+relay"]
+    initial_option: ${method}
+    optimistic: true
+    restore_value: true
+
+# GPIO del rele de esta placa, editable desde la web/REST del ESP32 y guardado en flash.
+# Se rechaza si el pin no es seguro en este chip, si lo usa otra placa o si la energia esta
+# cortada (moverlo soltaria el rele viejo sin apagado ordenado).
+number:
+  - platform: template
+    id: ${key}_gpio
+    name: ${key}_gpio
+    icon: mdi:pin
+    mode: box
+    min_value: 0
+    max_value: 48
+    step: 1
+    restore_value: true
+    initial_value: ${relay_pin}
+    optimistic: false
+    set_action:
+      - lambda: |-
+          int pin = (int) x;
+          if (id(disc).claim_relay_pin("${key}", pin)) {
+            id(${key}_gpio).publish_state(pin);
+          } else {
+            // Rechazado: volver a mostrar el pin vigente.
+            int cur = id(disc).relay_pin("${key}");
+            id(${key}_gpio).publish_state(cur >= 0 ? cur : NAN);
+          }
+
+esphome:
+  on_boot:
+    priority: 600   # tras restaurar el numero, antes de que nada use el rele
+    then:
+      - lambda: |-
+          float v = id(${key}_gpio).state;
+          int pin = std::isnan(v) ? ${relay_pin} : (int) v;
+          if (!id(disc).claim_relay_pin("${key}", pin)) {
+            ESP_LOGW("board", "${key}: GPIO%d guardado no valido, uso el de fabrica GPIO%d", pin, ${relay_pin});
+            if (id(disc).claim_relay_pin("${key}", ${relay_pin}))
+              id(${key}_gpio).publish_state(${relay_pin});
+          }
+
+binary_sensor:
+  - platform: template
+    id: ${key}_online
+    name: ${key}_online
+
+globals:
+  - id: ${key}_power_state
+    type: bool
+    initial_value: "true"
+  - id: ${key}_shutdown_ok
+    type: bool
+    initial_value: "false"
+
+interval:
+  # Estado real del sistema: /health del agente, en la URL que dio el descubrimiento.
+  - interval: 15s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(${key}_cut).state || id(disc).url_of("${agent}").empty();'
+          then:
+            - lambda: 'id(${key}_online).publish_state(false);'
+          else:
+            - http_request.get:
+                url: !lambda 'return id(disc).url_of("${agent}") + "/health";'
+                on_response:
+                  then:
+                    - lambda: 'id(${key}_online).publish_state(response->status_code == 200);'
+                on_error:
+                  then:
+                    - lambda: 'id(${key}_online).publish_state(false);'
+
+script:
+  - id: ${key}_on
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: 'return id(${key}_method).current_option() != std::string("wol");'
+          then:
+            - switch.turn_off: ${key}_cut     # reconectar energia
+      - lambda: 'id(${key}_power_state) = true; id(${key}_power).publish_state(true);'
+      - if:
+          condition:
+            lambda: 'return id(${key}_method).current_option() != std::string("relay");'
+          then:
+            - delay: 3s                     # dar tiempo a que la NIC tenga energia/enlace
+            - repeat:
+                count: 3
+                then:
+                  - button.press: ${key}_wol
+                  - delay: 1s
+      - lambda: 'id(disc).query_now();'   # volver a buscarlo cuanto antes
+
+  # Apagado seguro. NUNCA corta la energia si el agente no confirmo el apagado,
+  # si no se conoce su URL o si sigue respondiendo despues del tiempo maximo.
+  - id: ${key}_safe_off
+    mode: single
+    then:
+      - globals.set:
+          id: ${key}_shutdown_ok
+          value: "false"
+      - if:
+          condition:
+            lambda: 'return id(disc).url_of("${agent}").empty();'
+          then:
+            - logger.log: "${agent}: no descubierto, no se puede pedir el apagado; NO se corta la energia"
+            - lambda: 'id(${key}_power_state) = true; id(${key}_power).publish_state(true);'
+            - script.stop: ${key}_safe_off
+      - http_request.post:
+          url: !lambda 'return id(disc).url_of("${agent}") + "/shutdown";'
+          request_headers:
+            X-Token: !secret agent_token
+          on_response:
+            then:
+              - lambda: 'id(${key}_shutdown_ok) = (response->status_code == 200);'
+      - if:
+          condition:
+            lambda: 'return !id(${key}_shutdown_ok);'
+          then:
+            - logger.log: "${agent}: el agente no confirmo el apagado; NO se corta la energia"
+            - lambda: 'id(${key}_power_state) = true; id(${key}_power).publish_state(true);'
+            - script.stop: ${key}_safe_off
+      - wait_until:
+          condition:
+            binary_sensor.is_off: ${key}_online
+          timeout: 240s
+      - if:
+          condition:
+            binary_sensor.is_on: ${key}_online
+          then:
+            - logger.log: "${agent}: sigue respondiendo tras el apagado; NO se corta la energia"
+            - lambda: 'id(${key}_power_state) = true; id(${key}_power).publish_state(true);'
+            - script.stop: ${key}_safe_off
+      - if:
+          condition:
+            lambda: 'return id(${key}_method).current_option() != std::string("wol");'
+          then:
+            - delay: ${off_delay}
+            - switch.turn_on: ${key}_cut      # cortar energia
+      - lambda: 'id(${key}_power_state) = false; id(${key}_power).publish_state(false);'

@@ -1,0 +1,22 @@
+# Se instala en /etc/systemd/system/power-agent.service con agent/install.sh
+#   /usr/local/bin/power-agent.py        script
+#   /usr/local/share/power-agent/web/    dashboard (html/css/js)
+#   /etc/power-agent.token               token de apagado (0600; = agent_token del ESP32)
+#   /etc/power-agent.dashboard           opcional: usuario/hash del dashboard (0600)
+[Unit]
+Description=Power agent (apagado seguro para el ESP32 + dashboard)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/power-agent.py --bind 0.0.0.0 --port 8765 --token-file /etc/power-agent.token --dashboard-auth-file /etc/power-agent.dashboard --web-dir /usr/local/share/power-agent/web
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

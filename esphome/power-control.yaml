@@ -1,0 +1,94 @@
+# ESP32 "apagador inteligente" para el NAS (CM3588) y la Orange Pi 5 Plus.
+#
+# - Los agentes se descubren solos por UDP firmado (componente power_discovery):
+#   no hay IPs fijas; cada placa se identifica por su hostname ("agent").
+# - Cada placa tiene un metodo de encendido seleccionable en caliente: relay | wol | wol+relay
+#   (ver board.yaml). Ojo: con las imagenes actuales ninguna de las dos placas despierta por
+#   WoL desde apagado; "wol" queda listo por si cambias de imagen/driver.
+#
+# Cableado (fail-safe): cada rele corta el positivo por su contacto NC.
+#   Rele sin energia (ESP32 apagado/reiniciando) => la placa SIGUE ENCENDIDA.
+#   GPIO4 -> IN1 (NAS)   GPIO5 -> IN2 (Orange Pi)  (por defecto; editables con nas_gpio / opi_gpio)
+#   (en el S3 NO usar GPIO26-32: son de la flash/PSRAM; evitar 0, 3, 45, 46: arranque)
+#
+# REST (basic auth, ver secrets.yaml). La URL usa el NOMBRE de la entidad:
+#   curl -u USER:PASS -X POST http://power-control.local/switch/nas_power/turn_off
+#   curl -u USER:PASS -X POST http://power-control.local/switch/nas_power/turn_on
+#   curl -u USER:PASS        http://power-control.local/binary_sensor/nas_online
+#   curl -u USER:PASS        http://power-control.local/text_sensor/agents
+#   curl -u USER:PASS -X POST "http://power-control.local/select/nas_method/set?option=wol%2Brelay"
+#   curl -u USER:PASS -X POST http://power-control.local/button/nas_wol/press
+
+substitutions:
+  name: power-control
+
+esphome:
+  name: ${name}
+
+esp32:
+  board: esp32-s3-devkitc-1     # ESP32-S3 (QFN56) 4 MB flash + 2 MB PSRAM, USB-Serial/JTAG
+  variant: esp32s3
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+web_server:
+  port: 80
+  auth:
+    username: !secret web_user
+    password: !secret web_password
+
+http_request:
+  timeout: 4s
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [power_discovery]
+
+power_discovery:
+  id: disc
+  token: !secret agent_token
+  interval: 30s
+  relays:
+    - name: nas_power
+      agent: openmediavault
+      switch_id: nas_power
+    - name: opi_power
+      agent: ubuntu
+      switch_id: opi_power
+
+text_sensor:
+  - platform: power_discovery
+    name: agents
+
+packages:
+  nas: !include
+    file: board.yaml
+    vars:
+      key: nas
+      agent: openmediavault
+      relay_pin: "4"
+      wol_mac: "86:2D:63:37:6C:C3"
+      method: relay
+      off_delay: 60s
+  opi: !include
+    file: board.yaml
+    vars:
+      key: opi
+      agent: ubuntu
+      relay_pin: "5"
+      wol_mac: "C0:74:2B:FE:7E:2E"
+      method: relay
+      off_delay: 30s

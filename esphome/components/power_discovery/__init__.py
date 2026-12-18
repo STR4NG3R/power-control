@@ -1,4 +1,4 @@
-"""power_discovery: descubrimiento UDP firmado de power-agents (ver agent/power-agent.py).
+"""power_discovery: descubrimiento UDP firmado de power-agents (ver agent/README.md).
 
 Ejemplo:
   power_discovery:

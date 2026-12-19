@@ -22,7 +22,7 @@ func checkPrivate(path string) error {
 	return nil
 }
 
-func writePrivate(path string, data []byte) error {
+func WritePrivate(path string, data []byte) error {
 	tmp := path + ".new"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err

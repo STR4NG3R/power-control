@@ -15,7 +15,8 @@ const (
 func DefaultPaths() Paths {
 	// El token mantiene la ruta del agente Python para que una actualizacion lo conserve.
 	return Paths{Bin: "/usr/local/bin/power-agent", Token: "/etc/power-agent.token",
-		State: "/var/lib/power-agent/nodes.json", Config: "/etc/power-agent.json"}
+		State: "/var/lib/power-agent/nodes.json", Config: "/etc/power-agent.json",
+		Auth: "/etc/power-agent.auth"}
 }
 
 // quoteSystemd entrecomilla un argumento para ExecStart.
@@ -105,6 +106,7 @@ func Uninstall(purge bool) error {
 		_ = os.Remove(p.Token)
 		_ = os.Remove(p.State)
 		_ = os.Remove(p.Config)
+		_ = os.Remove(p.Auth)
 		_ = os.Remove("/var/lib/power-agent")
 	}
 	fmt.Println("==> desinstalado")

@@ -25,6 +25,7 @@ type Paths struct {
 	Token  string // token compartido (0600 / ACL solo admin+SYSTEM)
 	State  string // nodos conocidos
 	Config string // opciones guardadas por "install" (JSON)
+	Auth   string // usuario y hash de la contrasena del dashboard (0600)
 	Log    string // log propio del agente; "" = stderr (journald en Linux)
 }
 
@@ -77,7 +78,7 @@ func ensureToken(o InstallOptions) error {
 		fmt.Print("Pega el token compartido (el mismo de los otros nodos y del ESP32);\n" +
 			"deja vacio para generar uno nuevo: ")
 		var err error
-		tok, err = readSecret()
+		tok, err = ReadSecret()
 		fmt.Println()
 		if err != nil {
 			return err
@@ -97,7 +98,7 @@ func ensureToken(o InstallOptions) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := writePrivate(path, []byte(tok+"\n")); err != nil {
+	if err := WritePrivate(path, []byte(tok+"\n")); err != nil {
 		return err
 	}
 	if generated {
@@ -110,7 +111,7 @@ func ensureToken(o InstallOptions) error {
 	return nil
 }
 
-func readSecret() (string, error) {
+func ReadSecret() (string, error) {
 	fd := int(os.Stdin.Fd())
 	if term.IsTerminal(fd) {
 		b, err := term.ReadPassword(fd)

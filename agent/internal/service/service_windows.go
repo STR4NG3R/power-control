@@ -34,10 +34,10 @@ func DefaultPaths() Paths {
 	d := filepath.Join(programData(), "power-agent")
 	return Paths{Bin: filepath.Join(programFiles(), "power-agent", "power-agent.exe"),
 		Token: filepath.Join(d, "token"), State: filepath.Join(d, "nodes.json"),
-		Config: filepath.Join(d, "config.json"), Log: filepath.Join(d, "power-agent.log")}
+		Config: filepath.Join(d, "config.json"), Auth: filepath.Join(d, "auth"), Log: filepath.Join(d, "power-agent.log")}
 }
 
-// En Windows los permisos los da la ACL que pone writePrivate (icacls).
+// En Windows los permisos los da la ACL que pone WritePrivate (icacls).
 func checkPrivate(path string) error {
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("no puedo leer el token (%s): %w; instala con 'power-agent install'", path, err)
@@ -45,8 +45,8 @@ func checkPrivate(path string) error {
 	return nil
 }
 
-// writePrivate escribe el archivo y deja su ACL solo para SYSTEM y Administradores.
-func writePrivate(path string, data []byte) error {
+// WritePrivate escribe el archivo y deja su ACL solo para SYSTEM y Administradores.
+func WritePrivate(path string, data []byte) error {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return err
 	}

@@ -72,7 +72,7 @@ func newServer(id string, actions ...string) (*Server, *recorder) {
 	self := discovery.Self{ID: id, HTTPPort: 8765, Actions: actions, OS: "linux"}
 	s := &Server{Self: self, Token: []byte(token), Keys: proto.DeriveKeys([]byte(token)), Store: st,
 		Disc: &discovery.Discovery{Interval: 30 * time.Second, Store: st}, Metrics: sharedMetrics,
-		Power: &power.Executor{Run: rec.run}, LocalPort: 8770}
+		Power: &power.Executor{Run: rec.run}, LocalPort: 8770, NoAuth: true}
 	return s, rec
 }
 

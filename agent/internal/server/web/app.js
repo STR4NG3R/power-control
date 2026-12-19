@@ -176,7 +176,7 @@ async function tick() {
   const status = $("status");
   try {
     const q = selected ? "?node=" + encodeURIComponent(selected) : "";
-    const r = await fetch("/api/stats" + q, { cache: "no-store", credentials: "same-origin" });
+    const r = checkAuth(await fetch("/api/stats" + q, { cache: "no-store", credentials: "same-origin" }));
     const s = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(s.error || "HTTP " + r.status);
     if (s && s.cpu) {
@@ -200,12 +200,21 @@ function toast(msg, ok) {
   t.className = "small " + (ok ? "ok-text" : "crit-text");
 }
 
+// Sesion caducada o contrasena cambiada: volver al login.
+function checkAuth(r) {
+  if (r.status === 401) {
+    location.replace("/login");
+    throw new Error("sesión cerrada");
+  }
+  return r;
+}
+
 async function post(url, body, method = "POST") {
-  const r = await fetch(url, {
+  const r = checkAuth(await fetch(url, {
     method, credentials: "same-origin", cache: "no-store",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body || {}),
-  });
+  }));
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || "HTTP " + r.status);
   return data;
@@ -319,7 +328,7 @@ let nodesTimer = null;
 async function tickNodes(once) {
   clearTimeout(nodesTimer);
   try {
-    const r = await fetch("/api/nodes", { cache: "no-store", credentials: "same-origin" });
+    const r = checkAuth(await fetch("/api/nodes", { cache: "no-store", credentials: "same-origin" }));
     if (r.ok) renderNodes(await r.json());
   } catch (e) {
     $("nodes-empty").textContent = "no se pudo leer la lista de nodos (" + e.message + ")";
@@ -328,7 +337,23 @@ async function tickNodes(once) {
   }
 }
 
+async function session() {
+  try {
+    const s = await (await fetch("/api/auth", { cache: "no-store", credentials: "same-origin" })).json();
+    if (s.auth && s.user) {
+      $("who").textContent = s.user;
+      $("logout").hidden = false;
+    }
+  } catch (e) { /* el resto de la pagina ya muestra el error de conexion */ }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  $("logout").addEventListener("click", async () => {
+    await fetch("/api/logout", { method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+    location.replace("/login");
+  });
+  session();
   $("discover").addEventListener("click", async () => {
     try { await post("/api/discover"); toast("consulta enviada", true); } catch (e) { toast(e.message, false); }
     setTimeout(() => tickNodes(true), 1500);

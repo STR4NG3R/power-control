@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>power-agent · iniciar sesión</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/login.js" defer></script>
+</head>
+<body class="login-page">
+  <main class="box login" aria-labelledby="h-login">
+    <h2 id="h-login">power-agent</h2>
+    <form id="login" novalidate>
+      <label for="user">usuario</label>
+      <input id="user" name="user" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <label for="password">contraseña</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit" id="submit">entrar</button>
+    </form>
+    <div id="setup" hidden>
+      <p>Este equipo aún no tiene usuario del dashboard. Créalo en una terminal:</p>
+      <pre>sudo power-agent passwd</pre>
+      <p class="dim small">En Windows, desde una consola de administrador: <code>power-agent.exe passwd</code>.
+        Luego recarga esta página.</p>
+    </div>
+    <p id="msg" class="small" role="alert" aria-live="assertive"></p>
+  </main>
+</body>
+</html>

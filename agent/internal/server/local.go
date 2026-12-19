@@ -70,29 +70,45 @@ func (s *Server) localGuard(next http.Handler) http.Handler {
 // LocalHandler devuelve el handler de la API local (dashboard incluido).
 func (s *Server) LocalHandler() http.Handler {
 	s.init()
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/nodes", s.apiNodes)
-	mux.HandleFunc("GET /api/stats", s.apiStats)
-	mux.HandleFunc("POST /api/discover", func(w http.ResponseWriter, r *http.Request) {
+	if s.Sessions == nil && !s.NoAuth {
+		panic("server: Sessions es obligatorio salvo con NoAuth")
+	}
+	static, _ := fs.Sub(webFS, "web")
+	files := http.FileServer(http.FS(static))
+	serveFile := func(name string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			writeHeaders(w)
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = name
+			files.ServeHTTP(w, r2)
+		}
+	}
+
+	// Con sesion.
+	api := http.NewServeMux()
+	api.HandleFunc("GET /api/nodes", s.apiNodes)
+	api.HandleFunc("GET /api/stats", s.apiStats)
+	api.HandleFunc("POST /api/discover", func(w http.ResponseWriter, r *http.Request) {
 		s.Disc.QueryNow(30 * time.Second)
 		writeJSON(w, 202, map[string]string{"status": "ok"})
 	})
-	mux.HandleFunc("POST /api/nodes/{id}/wake", s.apiWake)
-	mux.HandleFunc("POST /api/nodes/{id}/power", s.apiPower)
-	mux.HandleFunc("DELETE /api/nodes/{id}", s.apiForget)
-	mux.HandleFunc("POST /api/wake", s.apiWakeMAC)
+	api.HandleFunc("POST /api/nodes/{id}/wake", s.apiWake)
+	api.HandleFunc("POST /api/nodes/{id}/power", s.apiPower)
+	api.HandleFunc("DELETE /api/nodes/{id}", s.apiForget)
+	api.HandleFunc("POST /api/wake", s.apiWakeMAC)
+	api.HandleFunc("GET /{$}", serveFile("/"))
+	api.HandleFunc("GET /app.js", serveFile("/app.js"))
+	api.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeText(w, 404, "not found") })
 
-	static, _ := fs.Sub(webFS, "web")
-	files := http.FileServer(http.FS(static))
-	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/", "/app.js", "/app.css":
-			writeHeaders(w)
-			files.ServeHTTP(w, r)
-		default:
-			writeText(w, 404, "not found")
-		}
-	})
+	// Sin sesion: lo necesario para iniciarla.
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /login", serveFile("/login.html"))
+	mux.HandleFunc("GET /login.js", serveFile("/login.js"))
+	mux.HandleFunc("GET /app.css", serveFile("/app.css"))
+	mux.HandleFunc("GET /api/auth", s.apiAuthStatus)
+	mux.HandleFunc("POST /api/login", s.apiLogin)
+	mux.HandleFunc("POST /api/logout", s.apiLogout)
+	mux.Handle("/", s.requireSession(api))
 	return s.localGuard(mux)
 }
 

@@ -16,7 +16,7 @@ const (
 
 func DefaultPaths() Paths {
 	return Paths{Bin: "/usr/local/bin/power-agent", Token: supportDir + "/token", State: supportDir + "/nodes.json",
-		Config: supportDir + "/config.json", Log: "/var/log/power-agent.log"}
+		Config: supportDir + "/config.json", Auth: supportDir + "/auth", Log: "/var/log/power-agent.log"}
 }
 
 func xmlEscape(s string) string {

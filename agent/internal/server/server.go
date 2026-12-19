@@ -57,6 +57,8 @@ type Server struct {
 	Metrics   *metrics.Collector
 	Power     *power.Executor
 	LocalPort int
+	Sessions  *Sessions // login del dashboard
+	NoAuth    bool      // sin login (solo pruebas / --no-auth)
 	Log       *slog.Logger
 	// Now permite fijar el reloj en pruebas.
 	Now func() time.Time

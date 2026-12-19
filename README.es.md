@@ -21,6 +21,10 @@ un apagado ordenado.
 
 ## Capturas
 
+**Inicio de sesión.** El dashboard pide el usuario creado durante la instalación.
+
+![Inicio de sesión](docs/screenshots/login.png)
+
 **Nodos.** Cada fila muestra solo las acciones posibles en ese momento: a los
 nodos offline se les puede encender, y a los online apagar o suspender. Cada nodo
 decide qué acciones acepta.
@@ -51,6 +55,11 @@ Baja el archivo de cada equipo desde
 El archivo `SHA256SUMS` del release sirve para verificar la descarga.
 
 ### 2. Instalar el servicio
+
+La primera instalación pide crear el **usuario y la contraseña del dashboard**.
+El usuario por defecto es `admin`, y la contraseña necesita al menos 8
+caracteres. Puedes cambiar ambos después con
+[`power-agent passwd`](#usuario-y-contraseña-del-dashboard).
 
 Todos los nodos, y el ESP32 si lo usas, deben compartir **el mismo token**. En el
 primer equipo, deja vacía la pregunta del token y el instalador genera uno.
@@ -106,10 +115,29 @@ ESP32, el token es `agent_token` en `esphome/secrets.yaml`.
 
 ### 3. Abrir el dashboard
 
-En **ese mismo equipo**, abre <http://127.0.0.1:8770/>.
+En **ese mismo equipo**, abre <http://127.0.0.1:8770/> e inicia sesión.
 
 Los demás nodos aparecen en unos 30 segundos. Para buscarlos ya, pulsa
 *buscar ahora*.
+
+### Usuario y contraseña del dashboard
+
+Cada equipo tiene su propio usuario del dashboard. Para crearlo, o para
+restablecer una contraseña olvidada:
+
+```sh
+sudo power-agent passwd                # pide usuario (por defecto, el actual) y la contraseña dos veces
+sudo power-agent passwd --user ana     # además cambia el nombre de usuario
+```
+
+En Windows, ejecuta `power-agent.exe passwd` en una consola de administrador.
+
+Cambiar la contraseña cierra todas las sesiones abiertas. Sin terminal
+(scripts), `passwd` lee una sola línea de stdin:
+`echo 'nueva-clave' | sudo power-agent passwd`.
+
+Si la instalación se hizo sin terminal, no se creó el usuario. El dashboard
+muestra entonces cómo crearlo, y no da acceso hasta que lo hagas.
 
 ### Actualizar o desinstalar
 
@@ -118,7 +146,7 @@ el token, la lista de nodos conocidos y tus opciones.
 
 ```sh
 sudo ./power-agent uninstall            # quita el servicio
-sudo ./power-agent uninstall --purge    # además borra el token y los nodos
+sudo ./power-agent uninstall --purge    # además borra el token, el usuario del dashboard, las opciones y los nodos
 ```
 
 ## Opciones por nodo
@@ -135,6 +163,8 @@ por defecto. También puedes editar el archivo a mano y reiniciar el servicio.
 | `--node-id` | hostname | Nombre en la red. El campo `agent:` del ESP32 se refiere a él. |
 | `--dry-run` | no | Registra las órdenes de energía sin ejecutarlas. |
 | `--lan-cidr` | — | Red adicional considerada LAN, por ejemplo `10.8.0.0/24`. Repetible; si la vuelves a pasar, reemplaza la lista completa. |
+| `--auth-file` | ver [Puertos y archivos](#puertos-y-archivos) | Usuario y hash de la contraseña del dashboard (se crea con `passwd`). |
+| `--no-auth` | no | Dashboard sin inicio de sesión. Solo para pruebas. |
 | `--log-file` | Linux: ninguno (journald); macOS y Windows: lo pone `install` | Archivo de log, rotado a 5 MiB (se guarda una copia `.1`). Vacío = solo stderr. |
 
 ```sh
@@ -170,6 +200,12 @@ Para despertar una MAC desde la terminal: `power-agent wake AA:BB:CC:DD:EE:FF`.
 
 ## Seguridad
 
+- **Inicio de sesión del dashboard.** La contraseña se guarda como
+  PBKDF2-SHA256 con 600 000 iteraciones y salt aleatorio, en un archivo que solo
+  pueden leer root o los Administradores. Al iniciar sesión se crea una cookie
+  de sesión (`HttpOnly`, `SameSite=Strict`, 12 horas). Los intentos de inicio de
+  sesión se limitan a 10 por minuto. `power-agent passwd` cierra todas las
+  sesiones.
 - **El dashboard y la API REST solo escuchan en `127.0.0.1:8770`.** No son
   accesibles desde la red. Se rechazan las peticiones cuyo `Host` no sea
   `127.0.0.1`, `localhost` o `[::1]` (esto bloquea el DNS rebinding). También se
@@ -195,11 +231,15 @@ Para despertar una MAC desde la terminal: `power-agent wake AA:BB:CC:DD:EE:FF`.
 
 ## API REST local
 
-Todas las rutas están en `http://127.0.0.1:8770`. Envía los `POST` y `DELETE`
-con `Content-Type: application/json`.
+Todas las rutas están en `http://127.0.0.1:8770` y necesitan una sesión: inicia
+sesión una vez con `POST /api/login` y envía la cookie que devuelve. Envía los
+`POST` y `DELETE` con `Content-Type: application/json`.
 
 | Método y ruta | Cuerpo | Qué hace |
 |---|---|---|
+| `POST /api/login` | `{"user":"admin","password":"..."}` | inicia una sesión (cookie) |
+| `POST /api/logout` | `{}` | cierra la sesión |
+| `GET /api/auth` | | si existe un usuario y quién inició sesión (no necesita sesión) |
 | `GET /api/nodes` | | este nodo y los conocidos (online, MAC, acciones) |
 | `GET /api/stats[?node=ID]` | | métricas de este nodo o de otro agente |
 | `POST /api/nodes/{id}/wake` | `{}` | Wake-on-LAN a la MAC aprendida del nodo |
@@ -209,8 +249,9 @@ con `Content-Type: application/json`.
 | `DELETE /api/nodes/{id}` | `{}` | olvida un nodo |
 
 ```sh
-curl -X POST -H 'Content-Type: application/json' -d '{"action":"suspend"}' \
-  http://127.0.0.1:8770/api/nodes/mac-mini/power
+J='Content-Type: application/json'
+curl -c /tmp/pa.jar -H "$J" -d '{"user":"admin","password":"tu-contraseña"}' http://127.0.0.1:8770/api/login
+curl -b /tmp/pa.jar -H "$J" -d '{"action":"suspend"}' http://127.0.0.1:8770/api/nodes/mac-mini/power
 ```
 
 ## Puertos y archivos
@@ -220,6 +261,7 @@ curl -X POST -H 'Content-Type: application/json' -d '{"action":"suspend"}' \
 | Binario | `/usr/local/bin/power-agent` | `/usr/local/bin/power-agent` | `%ProgramFiles%\power-agent\power-agent.exe` |
 | Token | `/etc/power-agent.token` | `/Library/Application Support/power-agent/token` | `%ProgramData%\power-agent\token` |
 | Nodos conocidos | `/var/lib/power-agent/nodes.json` | `.../power-agent/nodes.json` | `%ProgramData%\power-agent\nodes.json` |
+| Usuario del dashboard | `/etc/power-agent.auth` | `.../power-agent/auth` | `%ProgramData%\power-agent\auth` |
 | Opciones | `/etc/power-agent.json` | `.../power-agent/config.json` | `%ProgramData%\power-agent\config.json` |
 | Servicio | systemd `power-agent` | LaunchDaemon `com.power-control.agent` | servicio `power-agent` |
 | Logs | `journalctl -u power-agent` | `/var/log/power-agent.log` (fallos graves: `power-agent.stderr.log`) | `%ProgramData%\power-agent\power-agent.log` |
@@ -230,6 +272,7 @@ los puertos LAN.
 
 ## Problemas comunes
 
+- **Olvidé la contraseña del dashboard.** Ejecuta `sudo power-agent passwd` en ese equipo.
 - **No aparecen otros nodos.** Revisa que todos usen el mismo token, estén en la
   misma LAN y que el firewall permita 8765/tcp y 8766/udp. Mira los logs de la
   tabla anterior. Para más detalle, añade `"log-level": "debug"` al archivo de

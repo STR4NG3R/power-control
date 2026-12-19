@@ -54,6 +54,8 @@ func main() {
 		err = install(args)
 	case "uninstall":
 		err = uninstall(args)
+	case "passwd":
+		err = passwd(args)
 	case "wake":
 		err = wake(args)
 	case "gen-token":
@@ -79,7 +81,8 @@ func usage(w io.Writer) {
 Uso:
   power-agent run [opciones]        ejecuta el agente (lo que hace el servicio)
   power-agent install [opciones]    instala y arranca el servicio (root / administrador)
-  power-agent uninstall [--purge]   quita el servicio (--purge borra token y nodos)
+  power-agent uninstall [--purge]   quita el servicio (--purge borra token, usuario y nodos)
+  power-agent passwd [--user NOMBRE] crea o cambia el usuario y la contrasena del dashboard
   power-agent wake MAC              envia un paquete magico desde este equipo
   power-agent gen-token             imprime un token nuevo
   power-agent version
@@ -127,6 +130,8 @@ type runOpts struct {
 	logLevel      *string
 	logFile       *string
 	config        *string
+	authFile      *string
+	noAuth        *bool
 	targets       multiFlag
 	lanCIDRs      multiFlag
 }
@@ -153,6 +158,8 @@ func newRunFlags(name string) *runOpts {
 	o.metricsEvery = fs.Duration("metrics-interval", 2*time.Second, "intervalo de muestreo del dashboard")
 	o.logLevel = fs.String("log-level", "info", "debug | info | warn | error")
 	o.logFile = fs.String("log-file", "", "archivo de log con rotacion a 5 MiB (vacio = solo stderr)")
+	o.authFile = fs.String("auth-file", p.Auth, "usuario y contrasena del dashboard (crealo con 'power-agent passwd')")
+	o.noAuth = fs.Bool("no-auth", false, "dashboard sin usuario ni contrasena (solo para pruebas)")
 	o.config = fs.String("config", p.Config, "opciones guardadas por 'install' (las de la linea de comandos mandan; vacio = no leer)")
 	fs.Var(&o.targets, "discovery-target", "IP a la que enviar las consultas (repetible; por defecto, el broadcast de cada LAN)")
 	fs.Var(&o.lanCIDRs, "lan-cidr", "red adicional considerada LAN, p. ej. 10.8.0.0/24 (repetible)")
@@ -287,7 +294,18 @@ func run(args []string) error {
 	}
 
 	srv := &server.Server{Self: self, Token: token, Keys: keys, Store: st, Disc: disc, Metrics: col,
-		Power: &power.Executor{DryRun: *o.dryRun, Delay: 2 * time.Second, Log: log}, LocalPort: *o.localPort, Log: log}
+		Power: &power.Executor{DryRun: *o.dryRun, Delay: 2 * time.Second, Log: log}, LocalPort: *o.localPort, Log: log,
+		NoAuth: *o.noAuth}
+	if *o.noAuth {
+		log.Warn("dashboard SIN usuario ni contrasena (--no-auth)")
+	} else {
+		srv.Sessions = &server.Sessions{Path: *o.authFile}
+		if ok, err := srv.Sessions.Configured(); err != nil {
+			log.Error("credenciales del dashboard invalidas", "file", *o.authFile, "err", err)
+		} else if !ok {
+			log.Warn("aun no hay usuario del dashboard: ejecuta 'power-agent passwd' como administrador")
+		}
+	}
 	log.Info("power-agent", "version", version, "node", self.ID, "actions", strings.Join(actions, ","),
 		"dry_run", *o.dryRun, "lans", lanSummary())
 
@@ -388,6 +406,21 @@ func install(args []string) error {
 	}
 	if err := eff.validate(); err != nil {
 		return err
+	}
+	// Primer arranque: crear el usuario del dashboard.
+	if !*eff.noAuth {
+		if _, err := os.Stat(*eff.authFile); errors.Is(err, os.ErrNotExist) {
+			if term.IsTerminal(int(os.Stdin.Fd())) {
+				fmt.Println("==> crea el usuario del dashboard (http://127.0.0.1:" + strconv.Itoa(*eff.localPort) + "/)")
+				if err := setPassword(*eff.authFile, ""); err != nil {
+					return err
+				}
+				fmt.Println("==> usuario del dashboard creado:", *eff.authFile)
+			} else {
+				fmt.Println("AVISO: sin terminal, no se creo el usuario del dashboard.")
+				fmt.Println("       Crealo despues con: power-agent passwd")
+			}
+		}
 	}
 	if err := saveConfig(cfgPath, cfg); err != nil {
 		return err

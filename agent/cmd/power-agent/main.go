@@ -324,6 +324,7 @@ func run(args []string) error {
 	log.Info("power-agent", "version", version, "node", self.ID, "actions", strings.Join(actions, ","),
 		"dry_run", *o.dryRun, "lans", lanSummary())
 
+	srv.StartLiveness()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe(":"+strconv.Itoa(*o.lanPort), server.LocalAddrs(*o.localPort)) }()
 	err = service.Wait(errc)

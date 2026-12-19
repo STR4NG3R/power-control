@@ -5,6 +5,8 @@
 
 const REFRESH_MS = 2000;
 const NODES_MS = 5000;
+const NODES_BUSY_MS = 2000; // mientras un nodo enciende/apaga/suspende
+const PENDING_LABEL = { waking: "encendiendo…", shutting_down: "apagando…", suspending: "suspendiendo…" };
 const HIST_MAX = 90;
 let cpuHist = [];
 let selected = "";       // "" = este equipo
@@ -287,6 +289,11 @@ function selectNode(id) {
 function actionsCell(n, isSelf) {
   const box = el("span");
   const enc = encodeURIComponent(n.id);
+  // Accion en curso: no ofrecer otra hasta que termine.
+  if (n.pending) {
+    if (!isSelf) box.append(el("span", "dim small", "esperando respuesta…"));
+    return box;
+  }
   // Solo las acciones posibles ahora: offline -> encender; online -> apagar/suspender.
   if (!isSelf && n.role === "agent" && !n.online) {
     // Sin soporte de WoL no se ofrece "encender" (la columna estado ya lo explica).
@@ -311,7 +318,7 @@ function actionsCell(n, isSelf) {
       box.append(button(ACTION_LABEL[a] || a, async () => {
         await post(`/api/nodes/${enc}/power`, { action: a });
         return `${ACTION_LABEL[a] || a}: orden enviada a ${n.id}`;
-      }, { danger: true, confirm: `¿${ACTION_LABEL[a] || a} ${n.id}${isSelf ? " (este equipo)" : ""}?` }));
+      }, { danger: true, confirm: confirmText(n, a, isSelf) }));
     }
   }
   if (!isSelf) {
@@ -322,6 +329,17 @@ function actionsCell(n, isSelf) {
     }, { confirm: `¿Quitar ${n.id} de los nodos conocidos? Volverá a aparecer si responde.` }));
   }
   return box;
+}
+
+// Aviso al apagar algo que despues no se podra encender por red.
+function confirmText(n, action, isSelf) {
+  let q = `¿${ACTION_LABEL[action] || action} ${n.id}${isSelf ? " (este equipo)" : ""}?`;
+  if (action === "shutdown") {
+    if (n.os === "darwin") q += "\n\nUn Mac apagado NO se puede encender por red: solo con su botón. Para despertarlo después, usa «suspender».";
+    else if (n.wol === "unsupported") q += "\n\nEste equipo no soporta Wake-on-LAN: después no se podrá encender por red.";
+    else if (n.wol === "off") q += "\n\nWake-on-LAN está desactivado en este equipo: puede que no se pueda encender por red.";
+  }
+  return q;
 }
 
 let lastNodes = null;
@@ -359,7 +377,10 @@ function renderNodes(d) {
       (n.relays || []).forEach((r) => rel.append(el("div", r.on ? "ok-text" : "dim", `${r.name} → ${r.agent}: ${r.on ? "on" : "off"}`)));
       row.push({ node: rel });
     }
-    const estado = el("span", n.online ? "ok-text" : "warn-text", n.online ? "online" : `offline · ${fmtAge(n.age_s)}`);
+    const estado = n.pending
+      ? el("span", "warn-text", `${PENDING_LABEL[n.pending] || n.pending} ${Math.round(n.pending_s || 0)} s`)
+      : el("span", n.online ? "ok-text" : "warn-text", n.online ? "online" : `offline · ${fmtAge(n.age_s)}`);
+    if (n.result && !n.pending) estado.append(el("div", "small " + (n.result_ok ? "ok-text" : "crit-text"), n.result));
     const wl = n.role === "agent" ? WOL_LABEL[n.wol || "unknown"] : null;
     if (wl) estado.append(el("div", "small " + wl.cls, wl.text));
     row.push({ node: estado }, { node: actionsCell(n, isSelf) });
@@ -381,7 +402,8 @@ async function tickNodes(once) {
   } catch (e) {
     $("nodes-empty").textContent = "no se pudo leer la lista de nodos (" + e.message + ")";
   } finally {
-    nodesTimer = setTimeout(tickNodes, NODES_MS);
+    const busy = lastNodes && (lastNodes.nodes || []).some((n) => n.pending);
+    nodesTimer = setTimeout(tickNodes, busy ? NODES_BUSY_MS : NODES_MS);
   }
 }
 

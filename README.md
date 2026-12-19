@@ -34,6 +34,12 @@ nodes can be woken, online nodes can be shut down or suspended. Each node decide
 which actions it accepts. Under the status, every node reports whether it can be
 woken by LAN. Nodes without WoL support get no *wake* button.
 
+After *wake*, *shut down* or *suspend*, the row shows *encendiendo…*,
+*apagando…* or *suspendiendo…* until the node actually answers or stops
+answering, checked every 2 s. Every agent also checks the online nodes every
+10 s, so a machine turned off from anywhere else shows as offline within about
+20 s.
+
 ![Nodes](docs/screenshots/nodes.png)
 
 **Any node's metrics.** Click a node's name to see its metrics from this machine.

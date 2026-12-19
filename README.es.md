@@ -32,6 +32,12 @@ decide qué acciones acepta. Bajo el estado, cada nodo indica si se puede
 encender por red. A los nodos sin soporte de WoL no se les muestra el botón
 *encender*.
 
+Tras *encender*, *apagar* o *suspender*, la fila muestra *encendiendo…*,
+*apagando…* o *suspendiendo…* hasta que el nodo de verdad responde o deja de
+responder (se comprueba cada 2 s). Además, cada agente revisa los nodos online
+cada 10 s, así que un equipo apagado desde cualquier otro sitio aparece offline
+en unos 20 s.
+
 ![Nodos](docs/screenshots/nodes.png)
 
 **Métricas de cualquier nodo.** Haz clic en el nombre de un nodo para ver sus

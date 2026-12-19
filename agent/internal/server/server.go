@@ -66,6 +66,12 @@ type Server struct {
 	Log          *slog.Logger
 	// Now permite fijar el reloj en pruebas.
 	Now func() time.Time
+	// Comprobacion de /health: nodos online y acciones en curso (0 = 10 s y 2 s).
+	LiveEvery  time.Duration
+	ProbeEvery time.Duration
+
+	liveOnce  sync.Once
+	liveState *liveness
 
 	client  *http.Client
 	nonceMu sync.Mutex

@@ -131,6 +131,10 @@ type selfView struct {
 
 type nodeView struct {
 	store.Node
+	Pending  string  `json:"pending,omitempty"`   // waking | shutting_down | suspending
+	PendingS float64 `json:"pending_s,omitempty"` // segundos desde que empezo
+	Result   string  `json:"result,omitempty"`    // resultado de la ultima accion (5 min)
+	ResultOK bool    `json:"result_ok,omitempty"`
 	Online   bool    `json:"online"`
 	AgeS     float64 `json:"age_s"`
 	CanWake  bool    `json:"can_wake"`
@@ -154,9 +158,16 @@ func (s *Server) selfView() selfView {
 func (s *Server) apiNodes(w http.ResponseWriter, r *http.Request) {
 	nodes := []nodeView{}
 	for _, n := range s.Store.List() {
-		nodes = append(nodes, nodeView{Node: n, Online: s.Disc.Online(n),
+		v := nodeView{Node: n, Online: s.online(n),
 			AgeS:    float64(int64(time.Since(n.LastSeen).Seconds()*10)) / 10,
-			CanWake: n.MAC != "" && n.Role == "agent" && n.WoL != wolcfg.Unsupported, CanStats: n.Signed})
+			CanWake: n.MAC != "" && n.Role == "agent" && n.WoL != wolcfg.Unsupported, CanStats: n.Signed}
+		if t, ok := s.transitionOf(n.ID); ok {
+			v.Pending, v.PendingS = t.kind, float64(int64(time.Since(t.since).Seconds()))
+		}
+		if r, ok := s.lastResult(n.ID); ok {
+			v.Result, v.ResultOK = r.msg, r.ok
+		}
+		nodes = append(nodes, v)
 	}
 	writeJSON(w, 200, map[string]any{"self": s.selfView(), "nodes": nodes})
 }
@@ -205,19 +216,20 @@ func (s *Server) lookup(w http.ResponseWriter, id string) (store.Node, bool) {
 	return n, true
 }
 
-func (s *Server) sendWake(w http.ResponseWriter, mac string) {
+func (s *Server) sendWake(w http.ResponseWriter, mac string) bool {
 	hw, err := wol.ParseMAC(mac)
 	if err != nil {
 		writeJSON(w, 400, map[string]string{"error": err.Error()})
-		return
+		return false
 	}
 	if err := wol.Send(hw, netutil.Broadcasts()); err != nil {
 		writeJSON(w, 502, map[string]string{"error": err.Error()})
-		return
+		return false
 	}
 	s.Log.Info("paquete magico enviado", "mac", hw.String())
 	s.Disc.QueryNow(2 * time.Minute)
 	writeJSON(w, 202, map[string]string{"status": "ok", "mac": hw.String()})
+	return true
 }
 
 func (s *Server) apiWake(w http.ResponseWriter, r *http.Request) {
@@ -234,7 +246,9 @@ func (s *Server) apiWake(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 409, map[string]string{"error": "no se conoce la MAC de este nodo"})
 		return
 	}
-	s.sendWake(w, n.MAC)
+	if s.sendWake(w, n.MAC) {
+		s.startTransition(n, TransWake)
+	}
 }
 
 // apiWakeMAC envia WoL a una MAC arbitraria: {"mac":"aa:bb:..."}.
@@ -288,6 +302,11 @@ func (s *Server) apiPower(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Disc.QueryNow(2 * time.Minute)
 	if code >= 200 && code < 300 {
+		kind := TransShutdown
+		if req.Action == power.Suspend {
+			kind = TransSuspend
+		}
+		s.startTransition(n, kind)
 		writeJSON(w, 202, map[string]string{"status": "ok", "action": req.Action, "node": n.ID})
 		return
 	}

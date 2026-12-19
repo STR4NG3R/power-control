@@ -103,22 +103,28 @@ func classify(name string) string {
 
 // ------------------------------------------------------------------ cache de comandos lentos
 
+// cached guarda el resultado de un comando lento (smartctl, PowerShell,
+// nvidia-smi). get nunca bloquea el muestreo: devuelve el ultimo valor y, si
+// caduco, lo actualiza en segundo plano.
 type cached struct {
-	mu  sync.Mutex
-	ttl time.Duration
-	at  time.Time
-	val []Temp
+	mu      sync.Mutex
+	ttl     time.Duration
+	at      time.Time
+	val     []Temp
+	running bool
 }
 
 func (c *cached) get(f func() []Temp) []Temp {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.val != nil && time.Since(c.at) < c.ttl {
-		return c.val
-	}
-	c.val, c.at = f(), time.Now()
-	if c.val == nil {
-		c.val = []Temp{}
+	if !c.running && (c.at.IsZero() || time.Since(c.at) >= c.ttl) {
+		c.running = true
+		go func() {
+			v := f()
+			c.mu.Lock()
+			c.val, c.at, c.running = v, time.Now(), false
+			c.mu.Unlock()
+		}()
 	}
 	return c.val
 }

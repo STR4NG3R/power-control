@@ -121,11 +121,15 @@ type Collector struct {
 	lastAccess time.Time
 	prev       *prevSample
 	wake       chan struct{}
+	done       chan struct{}
+	stopOnce   sync.Once
+	stopped    chan struct{}
 	users      map[int32]string
 }
 
 func New(interval time.Duration, topN int) *Collector {
 	return &Collector{Interval: interval, TopN: topN, static: staticInfo(), wake: make(chan struct{}, 1),
+		done: make(chan struct{}), stopped: make(chan struct{}),
 		users: map[int32]string{}}
 }
 
@@ -148,14 +152,25 @@ func (c *Collector) Snapshot() *Snapshot {
 	return s
 }
 
+// Stop detiene el muestreo y espera a que termine la muestra en curso.
+func (c *Collector) Stop() {
+	c.stopOnce.Do(func() { close(c.done) })
+	<-c.stopped
+}
+
 func (c *Collector) loop() {
+	defer close(c.stopped)
 	for {
 		c.mu.Lock()
 		idle := time.Since(c.lastAccess) > idleAfter
 		c.mu.Unlock()
 		if idle {
 			c.prev = nil // al volver, las tasas empiezan de cero en vez de promediar minutos
-			<-c.wake
+			select {
+			case <-c.wake:
+			case <-c.done:
+				return
+			}
 			continue
 		}
 		func() {
@@ -169,7 +184,11 @@ func (c *Collector) loop() {
 			c.snap = s
 			c.mu.Unlock()
 		}()
-		time.Sleep(c.Interval)
+		select {
+		case <-time.After(c.Interval):
+		case <-c.done:
+			return
+		}
 	}
 }
 

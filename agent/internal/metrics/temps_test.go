@@ -3,6 +3,7 @@ package metrics
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClassify(t *testing.T) {
@@ -54,5 +55,34 @@ func TestParseSmart(t *testing.T) {
 	}
 	if _, found := parseSmart(nil, "sda"); found {
 		t.Fatal("vacio")
+	}
+}
+
+func TestCachedNeverBlocks(t *testing.T) {
+	c := cached{ttl: time.Hour}
+	release := make(chan struct{})
+	calls := 0
+	slow := func() []Temp { calls++; <-release; return []Temp{{Name: "sda", C: 30}} }
+	start := time.Now()
+	if v := c.get(slow); v != nil {
+		t.Fatal("primer valor deberia estar vacio")
+	}
+	c.get(slow) // en curso: no lanza otra
+	if time.Since(start) > 100*time.Millisecond {
+		t.Fatal("get bloqueo")
+	}
+	close(release)
+	deadline := time.Now().Add(time.Second)
+	for {
+		if v := c.get(slow); len(v) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no se actualizo")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if calls != 1 {
+		t.Fatalf("llamadas: %d", calls)
 	}
 }

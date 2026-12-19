@@ -29,6 +29,7 @@ func TestSampleShape(t *testing.T) {
 func TestIdleUntilAccessed(t *testing.T) {
 	c := New(10*time.Millisecond, 3)
 	c.Start()
+	defer c.Stop()
 	time.Sleep(50 * time.Millisecond)
 	if c.Snapshot() != nil {
 		t.Fatal("muestreo sin que nadie lo pidiera")

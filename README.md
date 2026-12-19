@@ -42,6 +42,35 @@ woken by LAN. Nodes without WoL support get no *wake* button.
 
 ## Install
 
+### Quick install
+
+**Linux and macOS**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/STR4NG3R/power-control/main/install.sh | sh
+```
+
+**Windows**: PowerShell as Administrator
+
+```powershell
+irm https://raw.githubusercontent.com/STR4NG3R/power-control/main/install.ps1 | iex
+```
+
+The script picks the build for your system and architecture, downloads the
+latest release, checks its SHA256, and runs `power-agent install`. It asks for
+the dashboard user, the token and Wake-on-LAN in your terminal. To pass
+[options](#per-node-options):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/STR4NG3R/power-control/main/install.sh | sh -s -- --actions suspend
+```
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/STR4NG3R/power-control/main/install.ps1))) --actions suspend
+```
+
+Run the same command again to update. The manual steps below do the same thing
+by hand.
+
 ### 1. Download
 
 Get the archive for each machine from

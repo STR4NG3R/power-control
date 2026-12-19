@@ -41,6 +41,35 @@ métricas desde este equipo.
 
 ## Instalar
 
+### Instalación rápida
+
+**Linux y macOS**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/STR4NG3R/power-control/main/install.sh | sh
+```
+
+**Windows**: PowerShell como administrador
+
+```powershell
+irm https://raw.githubusercontent.com/STR4NG3R/power-control/main/install.ps1 | iex
+```
+
+El script elige la versión para tu sistema y arquitectura, descarga el último
+release, verifica su SHA256 y ejecuta `power-agent install`. Te pregunta en la
+terminal el usuario del dashboard, el token y Wake-on-LAN. Para pasar
+[opciones](#opciones-por-nodo):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/STR4NG3R/power-control/main/install.sh | sh -s -- --actions suspend
+```
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/STR4NG3R/power-control/main/install.ps1))) --actions suspend
+```
+
+Vuelve a ejecutar el mismo comando para actualizar. Los pasos manuales de abajo
+hacen lo mismo a mano.
+
 ### 1. Descargar
 
 Baja el archivo de cada equipo desde

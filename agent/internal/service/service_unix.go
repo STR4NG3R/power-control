@@ -33,7 +33,7 @@ func writePrivate(path string, data []byte) error {
 	return os.Rename(tmp, path)
 }
 
-func requireAdmin() error {
+func RequireAdmin() error {
 	if os.Geteuid() != 0 {
 		return errors.New("ejecuta con sudo")
 	}

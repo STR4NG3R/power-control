@@ -24,7 +24,10 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
 	"power-control/agent/internal/discovery"
+	"power-control/agent/internal/logfile"
 	"power-control/agent/internal/metrics"
 	"power-control/agent/internal/netutil"
 	"power-control/agent/internal/power"
@@ -122,6 +125,8 @@ type runOpts struct {
 	dryRun        *bool
 	metricsEvery  *time.Duration
 	logLevel      *string
+	logFile       *string
+	config        *string
 	targets       multiFlag
 	lanCIDRs      multiFlag
 }
@@ -147,6 +152,8 @@ func newRunFlags(name string) *runOpts {
 	o.dryRun = fs.Bool("dry-run", false, "no apaga ni suspende; solo lo registra")
 	o.metricsEvery = fs.Duration("metrics-interval", 2*time.Second, "intervalo de muestreo del dashboard")
 	o.logLevel = fs.String("log-level", "info", "debug | info | warn | error")
+	o.logFile = fs.String("log-file", "", "archivo de log con rotacion a 5 MiB (vacio = solo stderr)")
+	o.config = fs.String("config", p.Config, "opciones guardadas por 'install' (las de la linea de comandos mandan; vacio = no leer)")
 	fs.Var(&o.targets, "discovery-target", "IP a la que enviar las consultas (repetible; por defecto, el broadcast de cada LAN)")
 	fs.Var(&o.lanCIDRs, "lan-cidr", "red adicional considerada LAN, p. ej. 10.8.0.0/24 (repetible)")
 	return o
@@ -209,6 +216,19 @@ func run(args []string) error {
 		}
 		return err
 	}
+	if *o.config != "" {
+		cfg, err := loadConfig(*o.config)
+		// La ruta por defecto puede no ser legible sin root (pruebas a mano): se ignora.
+		if errors.Is(err, os.ErrPermission) && !visited(o.fs)["config"] {
+			cfg, err = Config{}, nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := applyConfig(o.fs, cfg, visited(o.fs)); err != nil {
+			return fmt.Errorf("%s: %w", *o.config, err)
+		}
+	}
 	if err := o.validate(); err != nil {
 		return err
 	}
@@ -216,7 +236,21 @@ func run(args []string) error {
 	if err := lvl.UnmarshalText([]byte(*o.logLevel)); err != nil {
 		return fmt.Errorf("--log-level: %w", err)
 	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl}))
+	var out io.Writer = os.Stderr
+	if *o.logFile != "" {
+		lf, err := logfile.Open(*o.logFile, logfile.DefaultMax)
+		if err != nil {
+			return fmt.Errorf("--log-file: %w", err)
+		}
+		defer lf.Close()
+		out = lf
+		// En una consola, ademas a la pantalla. Como servicio, stderr no va a ningun
+		// sitio util (Windows) o duplicaria el log sin rotar (launchd).
+		if term.IsTerminal(int(os.Stderr.Fd())) {
+			out = io.MultiWriter(lf, os.Stderr)
+		}
+	}
+	log := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: lvl}))
 	slog.SetDefault(log)
 
 	token, err := service.LoadToken(*o.tokenFile)
@@ -317,31 +351,50 @@ func install(args []string) error {
 	o := newRunFlags("install")
 	tokenSrc := o.fs.String("token-from", "", "copia el token desde este archivo (si no, lo pide por stdin si falta)")
 	rotate := o.fs.Bool("rotate-token", false, "reemplaza el token existente")
+	reset := o.fs.Bool("reset-options", false, "olvida las opciones guardadas y empieza de los valores por defecto")
 	if err := o.fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
-	if err := o.validate(); err != nil {
+	if o.fs.NArg() > 0 {
+		return fmt.Errorf("argumento inesperado: %q", o.fs.Arg(0))
+	}
+	if err := service.RequireAdmin(); err != nil {
 		return err
 	}
-	// Se pasan al servicio solo las opciones que el usuario cambio.
-	var runArgs []string
-	o.fs.Visit(func(f *flag.Flag) {
-		if f.Name == "token-from" || f.Name == "rotate-token" {
-			return
+	cfgPath := service.DefaultPaths().Config
+	old := Config{}
+	if !*reset {
+		var err error
+		if old, err = loadConfig(cfgPath); err != nil {
+			return fmt.Errorf("%w (usa --reset-options para empezar de cero)", err)
 		}
-		if mf, ok := f.Value.(*multiFlag); ok {
-			for _, v := range *mf {
-				runArgs = append(runArgs, "--"+f.Name+"="+v)
-			}
-			return
+	}
+	// Se guardan las opciones anteriores con las de esta ejecucion encima.
+	cfg := mergeConfig(old, o.fs)
+	// Windows y macOS: log propio con rotacion (el servicio no guarda stderr util).
+	if p := service.DefaultPaths().Log; p != "" {
+		if _, ok := cfg["log-file"]; !ok {
+			cfg["log-file"] = p
 		}
-		runArgs = append(runArgs, "--"+f.Name+"="+f.Value.String())
-	})
-	return service.Install(service.InstallOptions{RunArgs: runArgs, TokenFile: *o.tokenFile,
-		TokenFrom: *tokenSrc, Rotate: *rotate, LANPort: *o.lanPort, DiscPort: *o.discPort, LocalPort: *o.localPort})
+	}
+
+	// Comprobar la configuracion final tal como la leera "run".
+	eff := newRunFlags("run")
+	if err := applyConfig(eff.fs, cfg, nil); err != nil {
+		return err
+	}
+	if err := eff.validate(); err != nil {
+		return err
+	}
+	if err := saveConfig(cfgPath, cfg); err != nil {
+		return err
+	}
+	fmt.Println("==> opciones guardadas en", cfgPath+":", describe(cfg))
+	return service.Install(service.InstallOptions{Config: cfgPath, TokenFile: *eff.tokenFile,
+		TokenFrom: *tokenSrc, Rotate: *rotate, LANPort: *eff.lanPort, DiscPort: *eff.discPort, LocalPort: *eff.localPort})
 }
 
 func uninstall(args []string) error {

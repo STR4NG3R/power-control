@@ -5,7 +5,8 @@ package service
 import "errors"
 
 func DefaultPaths() Paths {
-	return Paths{Bin: "/usr/local/bin/power-agent", Token: "/etc/power-agent.token", State: "/var/db/power-agent.json"}
+	return Paths{Bin: "/usr/local/bin/power-agent", Token: "/etc/power-agent.token", State: "/var/db/power-agent.json",
+		Config: "/etc/power-agent.json"}
 }
 
 func Install(InstallOptions) error { return errors.New("instalacion no soportada en este sistema") }

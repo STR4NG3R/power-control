@@ -113,9 +113,8 @@ The other nodes appear within about 30 seconds. To look now, click *buscar ahora
 
 ### Update or uninstall
 
-To update, run `install` again with the new binary. The token and the list of
-known nodes are kept. The service is rewritten with the options of this run, so
-pass the same options again (for example `--actions suspend`).
+To update, run `install` again with the new binary. The token, the list of known
+nodes and your options are kept.
 
 ```sh
 sudo ./power-agent uninstall            # remove the service
@@ -124,18 +123,30 @@ sudo ./power-agent uninstall --purge    # also delete the token and known nodes
 
 ## Per-node options
 
-Pass these to `install`, which saves them in the service:
+Pass these to `install`. It saves them in a config file (see
+[Ports and files](#ports-and-files)), and the service runs
+`power-agent run --config <file>`. Each `install` keeps the options saved before
+and applies the ones you pass on top. `--reset-options` starts again from the
+defaults. You can also edit the file by hand and restart the service.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--actions` | `shutdown,suspend` | What **other** nodes may ask this one to do. |
 | `--node-id` | hostname | Name on the network. The ESP32's `agent:` field refers to it. |
 | `--dry-run` | off | Log power requests without acting on them. |
-| `--lan-cidr` | — | Extra network to treat as LAN, for example `10.8.0.0/24`. Repeatable. |
+| `--lan-cidr` | — | Extra network to treat as LAN, for example `10.8.0.0/24`. Repeatable; passing it again replaces the whole list. |
+| `--log-file` | Linux: none (journald); macOS and Windows: set by `install` | Log file, rotated at 5 MiB (one `.1` copy kept). Empty = stderr only. |
 
 ```sh
 sudo ./power-agent install --actions suspend    # laptop or Mac on Wi-Fi: suspend only
 sudo ./power-agent install --actions shutdown   # NAS behind the ESP32 relay
+sudo ./power-agent install                      # later update: keeps --actions
+```
+
+The config file is JSON with the same option names:
+
+```json
+{ "actions": "suspend", "node-id": "mac-mini", "lan-cidr": ["10.8.0.0/24"] }
 ```
 
 Run `power-agent run -h` for every option.
@@ -209,8 +220,9 @@ curl -X POST -H 'Content-Type: application/json' -d '{"action":"suspend"}' \
 | Binary | `/usr/local/bin/power-agent` | `/usr/local/bin/power-agent` | `%ProgramFiles%\power-agent\power-agent.exe` |
 | Token | `/etc/power-agent.token` | `/Library/Application Support/power-agent/token` | `%ProgramData%\power-agent\token` |
 | Known nodes | `/var/lib/power-agent/nodes.json` | `.../power-agent/nodes.json` | `%ProgramData%\power-agent\nodes.json` |
+| Options | `/etc/power-agent.json` | `.../power-agent/config.json` | `%ProgramData%\power-agent\config.json` |
 | Service | systemd `power-agent` | LaunchDaemon `com.power-control.agent` | service `power-agent` |
-| Logs | `journalctl -u power-agent` | `/var/log/power-agent.log` | no log file: stop the service and run `power-agent.exe run` in an admin console |
+| Logs | `journalctl -u power-agent` | `/var/log/power-agent.log` (crashes: `power-agent.stderr.log`) | `%ProgramData%\power-agent\power-agent.log` |
 
 The LAN ports are **8765/tcp** and **8766/udp**. Port **8770/tcp** is loopback
 only. With `ufw` on Linux, the installer prints the commands to open the LAN
@@ -220,7 +232,8 @@ ports.
 
 - **No other nodes appear.** Check that all nodes use the same token, are on the
   same LAN, and that the firewall allows 8765/tcp and 8766/udp. Look at the logs
-  listed in the table above.
+  listed in the table above. For more detail, add `"log-level": "debug"` to the
+  config file and restart the service.
 - **"unauthorized (reloj desfasado)"**: the clocks of the two nodes differ by more
   than 60 s. Enable NTP.
 - **The *wake* button is disabled.** The node's MAC isn't known yet. Turn the node

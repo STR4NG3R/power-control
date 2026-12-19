@@ -15,7 +15,8 @@ const (
 )
 
 func DefaultPaths() Paths {
-	return Paths{Bin: "/usr/local/bin/power-agent", Token: supportDir + "/token", State: supportDir + "/nodes.json"}
+	return Paths{Bin: "/usr/local/bin/power-agent", Token: supportDir + "/token", State: supportDir + "/nodes.json",
+		Config: supportDir + "/config.json", Log: "/var/log/power-agent.log"}
 }
 
 func xmlEscape(s string) string {
@@ -40,15 +41,15 @@ func plist(bin string, args []string) string {
 %s  </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardErrorPath</key><string>/var/log/power-agent.log</string>
-  <key>StandardOutPath</key><string>/var/log/power-agent.log</string>
+  <key>StandardErrorPath</key><string>/var/log/power-agent.stderr.log</string>
+  <key>StandardOutPath</key><string>/var/log/power-agent.stderr.log</string>
 </dict>
 </plist>
 `, label, pa.String())
 }
 
 func Install(o InstallOptions) error {
-	if err := requireAdmin(); err != nil {
+	if err := RequireAdmin(); err != nil {
 		return err
 	}
 	p := DefaultPaths()
@@ -62,7 +63,7 @@ func Install(o InstallOptions) error {
 	if err := copySelf(p.Bin); err != nil {
 		return err
 	}
-	if err := os.WriteFile(plistPath, []byte(plist(p.Bin, o.RunArgs)), 0o644); err != nil {
+	if err := os.WriteFile(plistPath, []byte(plist(p.Bin, []string{"--config=" + o.Config})), 0o644); err != nil {
 		return err
 	}
 	fmt.Println("==> LaunchDaemon:", plistPath)
@@ -80,7 +81,7 @@ func Install(o InstallOptions) error {
 }
 
 func Uninstall(purge bool) error {
-	if err := requireAdmin(); err != nil {
+	if err := RequireAdmin(); err != nil {
 		return err
 	}
 	p := DefaultPaths()
@@ -92,6 +93,9 @@ func Uninstall(purge bool) error {
 	_ = os.Remove(p.Bin)
 	if purge {
 		_ = os.RemoveAll(supportDir)
+		_ = os.Remove(p.Log)
+		_ = os.Remove(p.Log + ".1")
+		_ = os.Remove("/var/log/power-agent.stderr.log")
 	}
 	fmt.Println("==> desinstalado")
 	return nil

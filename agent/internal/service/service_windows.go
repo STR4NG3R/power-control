@@ -33,7 +33,8 @@ func programFiles() string {
 func DefaultPaths() Paths {
 	d := filepath.Join(programData(), "power-agent")
 	return Paths{Bin: filepath.Join(programFiles(), "power-agent", "power-agent.exe"),
-		Token: filepath.Join(d, "token"), State: filepath.Join(d, "nodes.json")}
+		Token: filepath.Join(d, "token"), State: filepath.Join(d, "nodes.json"),
+		Config: filepath.Join(d, "config.json"), Log: filepath.Join(d, "power-agent.log")}
 }
 
 // En Windows los permisos los da la ACL que pone writePrivate (icacls).
@@ -52,7 +53,7 @@ func writePrivate(path string, data []byte) error {
 	return runCmd("icacls", path, "/inheritance:r", "/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F")
 }
 
-func requireAdmin() error {
+func RequireAdmin() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("ejecuta desde una consola de administrador")
 	}
@@ -126,7 +127,7 @@ func stopService(s *mgr.Service) {
 }
 
 func Install(o InstallOptions) error {
-	if err := requireAdmin(); err != nil {
+	if err := RequireAdmin(); err != nil {
 		return err
 	}
 	p := DefaultPaths()
@@ -141,7 +142,7 @@ func Install(o InstallOptions) error {
 		return err
 	}
 	defer m.Disconnect()
-	args := append([]string{"run"}, o.RunArgs...)
+	args := []string{"run", "--config=" + o.Config}
 
 	if s, err := m.OpenService(Name); err == nil {
 		stopService(s)
@@ -186,7 +187,7 @@ func Install(o InstallOptions) error {
 }
 
 func Uninstall(purge bool) error {
-	if err := requireAdmin(); err != nil {
+	if err := RequireAdmin(); err != nil {
 		return err
 	}
 	p := DefaultPaths()

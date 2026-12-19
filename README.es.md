@@ -114,8 +114,7 @@ Los demás nodos aparecen en unos 30 segundos. Para buscarlos ya, pulsa
 ### Actualizar o desinstalar
 
 Para actualizar, vuelve a ejecutar `install` con el binario nuevo. Se conservan
-el token y la lista de nodos conocidos. El servicio se reescribe con las opciones
-de esa ejecución, así que vuelve a pasar las mismas (por ejemplo `--actions suspend`).
+el token, la lista de nodos conocidos y tus opciones.
 
 ```sh
 sudo ./power-agent uninstall            # quita el servicio
@@ -124,18 +123,30 @@ sudo ./power-agent uninstall --purge    # además borra el token y los nodos
 
 ## Opciones por nodo
 
-Se pasan a `install`, que las guarda en el servicio:
+Se pasan a `install`. Las guarda en un archivo de configuración (ver
+[Puertos y archivos](#puertos-y-archivos)), y el servicio ejecuta
+`power-agent run --config <archivo>`. Cada `install` conserva las opciones
+guardadas y aplica encima las que pases. `--reset-options` vuelve a los valores
+por defecto. También puedes editar el archivo a mano y reiniciar el servicio.
 
 | Opción | Por defecto | Para qué |
 |---|---|---|
 | `--actions` | `shutdown,suspend` | Qué pueden pedirle **otros** nodos a este. |
 | `--node-id` | hostname | Nombre en la red. El campo `agent:` del ESP32 se refiere a él. |
 | `--dry-run` | no | Registra las órdenes de energía sin ejecutarlas. |
-| `--lan-cidr` | — | Red adicional considerada LAN, por ejemplo `10.8.0.0/24`. Repetible. |
+| `--lan-cidr` | — | Red adicional considerada LAN, por ejemplo `10.8.0.0/24`. Repetible; si la vuelves a pasar, reemplaza la lista completa. |
+| `--log-file` | Linux: ninguno (journald); macOS y Windows: lo pone `install` | Archivo de log, rotado a 5 MiB (se guarda una copia `.1`). Vacío = solo stderr. |
 
 ```sh
 sudo ./power-agent install --actions suspend    # laptop o Mac por Wi-Fi: solo suspender
 sudo ./power-agent install --actions shutdown   # NAS detrás del relé del ESP32
+sudo ./power-agent install                      # actualización posterior: conserva --actions
+```
+
+El archivo de configuración es JSON con los mismos nombres de opción:
+
+```json
+{ "actions": "suspend", "node-id": "mac-mini", "lan-cidr": ["10.8.0.0/24"] }
 ```
 
 `power-agent run -h` muestra todas las opciones.
@@ -209,8 +220,9 @@ curl -X POST -H 'Content-Type: application/json' -d '{"action":"suspend"}' \
 | Binario | `/usr/local/bin/power-agent` | `/usr/local/bin/power-agent` | `%ProgramFiles%\power-agent\power-agent.exe` |
 | Token | `/etc/power-agent.token` | `/Library/Application Support/power-agent/token` | `%ProgramData%\power-agent\token` |
 | Nodos conocidos | `/var/lib/power-agent/nodes.json` | `.../power-agent/nodes.json` | `%ProgramData%\power-agent\nodes.json` |
+| Opciones | `/etc/power-agent.json` | `.../power-agent/config.json` | `%ProgramData%\power-agent\config.json` |
 | Servicio | systemd `power-agent` | LaunchDaemon `com.power-control.agent` | servicio `power-agent` |
-| Logs | `journalctl -u power-agent` | `/var/log/power-agent.log` | sin archivo de log: detén el servicio y ejecuta `power-agent.exe run` en una consola de administrador |
+| Logs | `journalctl -u power-agent` | `/var/log/power-agent.log` (fallos graves: `power-agent.stderr.log`) | `%ProgramData%\power-agent\power-agent.log` |
 
 Los puertos LAN son **8765/tcp** y **8766/udp**. El puerto **8770/tcp** es solo
 de loopback. Con `ufw` en Linux, el instalador muestra los comandos para abrir
@@ -220,7 +232,8 @@ los puertos LAN.
 
 - **No aparecen otros nodos.** Revisa que todos usen el mismo token, estén en la
   misma LAN y que el firewall permita 8765/tcp y 8766/udp. Mira los logs de la
-  tabla anterior.
+  tabla anterior. Para más detalle, añade `"log-level": "debug"` al archivo de
+  configuración y reinicia el servicio.
 - **"unauthorized (reloj desfasado)":** los relojes de los dos nodos difieren más
   de 60 s. Activa NTP.
 - **El botón *encender* está deshabilitado.** Aún no se conoce la MAC del nodo.

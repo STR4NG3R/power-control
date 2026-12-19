@@ -21,14 +21,16 @@ const Name = "power-agent"
 
 // Paths son las rutas por defecto en cada sistema.
 type Paths struct {
-	Bin   string // binario instalado
-	Token string // token compartido (0600 / ACL solo admin+SYSTEM)
-	State string // nodos conocidos
+	Bin    string // binario instalado
+	Token  string // token compartido (0600 / ACL solo admin+SYSTEM)
+	State  string // nodos conocidos
+	Config string // opciones guardadas por "install" (JSON)
+	Log    string // log propio del agente; "" = stderr (journald en Linux)
 }
 
 // InstallOptions viene de "power-agent install".
 type InstallOptions struct {
-	RunArgs   []string // opciones para "power-agent run"
+	Config    string // archivo de opciones; el servicio ejecuta "run --config Config"
 	TokenFile string
 	TokenFrom string
 	Rotate    bool

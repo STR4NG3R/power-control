@@ -15,7 +15,7 @@ const (
 func DefaultPaths() Paths {
 	// El token mantiene la ruta del agente Python para que una actualizacion lo conserve.
 	return Paths{Bin: "/usr/local/bin/power-agent", Token: "/etc/power-agent.token",
-		State: "/var/lib/power-agent/nodes.json"}
+		State: "/var/lib/power-agent/nodes.json", Config: "/etc/power-agent.json"}
 }
 
 // quoteSystemd entrecomilla un argumento para ExecStart.
@@ -54,7 +54,7 @@ WantedBy=multi-user.target
 }
 
 func Install(o InstallOptions) error {
-	if err := requireAdmin(); err != nil {
+	if err := RequireAdmin(); err != nil {
 		return err
 	}
 	p := DefaultPaths()
@@ -65,7 +65,7 @@ func Install(o InstallOptions) error {
 	if err := copySelf(p.Bin); err != nil {
 		return err
 	}
-	if err := os.WriteFile(unitPath, []byte(unitFile(p.Bin, o.RunArgs)), 0o644); err != nil {
+	if err := os.WriteFile(unitPath, []byte(unitFile(p.Bin, []string{"--config=" + o.Config})), 0o644); err != nil {
 		return err
 	}
 	fmt.Println("==> unidad systemd:", unitPath)
@@ -93,7 +93,7 @@ func Install(o InstallOptions) error {
 }
 
 func Uninstall(purge bool) error {
-	if err := requireAdmin(); err != nil {
+	if err := RequireAdmin(); err != nil {
 		return err
 	}
 	p := DefaultPaths()
@@ -104,6 +104,7 @@ func Uninstall(purge bool) error {
 	if purge {
 		_ = os.Remove(p.Token)
 		_ = os.Remove(p.State)
+		_ = os.Remove(p.Config)
 		_ = os.Remove("/var/lib/power-agent")
 	}
 	fmt.Println("==> desinstalado")

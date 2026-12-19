@@ -130,3 +130,7 @@ body.login-page { display: grid; place-items: center; min-height: 100vh; padding
 .login button[type=submit] { margin: .8rem 0 0; padding: .35rem; }
 .login pre { background: var(--track); border: 1px solid var(--line); border-radius: 4px; padding: .5rem; overflow-x: auto; }
 #session { display: flex; gap: .5rem; align-items: baseline; }
+.tgroup { color: var(--dim); font-size: .8em; text-transform: uppercase; letter-spacing: .05em; margin: .5rem 0 .1rem; }
+.tgroup:first-child { margin-top: 0; }
+#temps .row .lbl { overflow: hidden; text-overflow: ellipsis; }
+#temps .row { grid-template-columns: minmax(6em, 11em) minmax(2em, 1fr) auto; }

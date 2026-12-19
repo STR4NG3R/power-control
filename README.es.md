@@ -11,7 +11,8 @@ Los agentes se encuentran solos en la LAN. Desde cualquier nodo puedes:
 
 - **encender** otro nodo con Wake-on-LAN,
 - **apagar** o **suspender** otro nodo con una petición firmada,
-- ver las métricas en vivo (CPU, memoria, discos, red, procesos) de cualquier nodo.
+- ver las métricas en vivo de cualquier nodo: CPU, memoria, discos, red,
+  procesos, y temperaturas de CPU, GPU, discos y placa.
 
 Una placa ESP32 con relés, opcional ([`esphome/`](esphome/)), también puede cortar
 y devolver la energía a placas que no despiertan por red. Antes le pide al agente
@@ -243,6 +244,24 @@ Los equipos que solo despiertan desde suspensión deben usar `--actions suspend`
 para que nadie los apague por error.
 
 Para despertar una MAC desde la terminal: `power-agent wake AA:BB:CC:DD:EE:FF`.
+
+## Temperaturas
+
+El recuadro *temperaturas* agrupa los sensores en CPU, GPU, discos, placa, red y
+batería. Cada barra se pone amarilla o roja en los límites propios del sensor
+cuando los informa, o si no en valores por grupo (por ejemplo 50/60 °C para
+discos y 75/90 °C para CPU).
+
+| Fuente | Linux | macOS | Windows |
+|---|---|---|---|
+| CPU, placa, Wi-Fi, NVMe, GPU AMD/Intel/ARM | sensores del kernel (`/sys/class/hwmon`, zonas térmicas) | sensores SMC, si el sistema los expone | zonas térmicas ACPI (a menudo una sola, o ninguna) |
+| Discos SATA/USB | `smartctl` de **smartmontools**, o el módulo `drivetemp` | `smartctl` (`brew install smartmontools`) | contadores de fiabilidad (`Get-StorageReliabilityCounter`), o `smartctl` |
+| GPU NVIDIA | `nvidia-smi` | — | `nvidia-smi` |
+
+Las temperaturas de los discos se leen cada 5 minutos con `smartctl -n standby`,
+así que los discos dormidos de un NAS **no se despiertan**. Aparecen como
+*en reposo*. En Windows, la temperatura de la CPU suele requerir herramientas
+del fabricante; el agente muestra lo que expone el sistema.
 
 ## Seguridad
 

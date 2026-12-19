@@ -19,7 +19,6 @@ import (
 	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
-	"github.com/shirou/gopsutil/v4/sensors"
 )
 
 // Solo se muestrea mientras alguien mire el dashboard (ahorra CPU en el NAS).
@@ -68,10 +67,6 @@ type Memory struct {
 	Cached    uint64 `json:"cached"`
 	SwapTotal uint64 `json:"swap_total"`
 	SwapUsed  uint64 `json:"swap_used"`
-}
-type Temp struct {
-	Name string  `json:"name"`
-	C    float64 `json:"c"`
 }
 type NetIf struct {
 	Name    string  `json:"name"`
@@ -243,20 +238,7 @@ func (c *Collector) sample() *Snapshot {
 		s.Memory.SwapTotal, s.Memory.SwapUsed = sw.Total, sw.Used
 	}
 
-	if temps, err := sensors.TemperaturesWithContext(ctx); err == nil || len(temps) > 0 {
-		seen := map[string]bool{}
-		for _, t := range temps {
-			if t.Temperature <= 0 || t.Temperature > 150 || seen[t.SensorKey] {
-				continue
-			}
-			seen[t.SensorKey] = true
-			s.Temps = append(s.Temps, Temp{Name: t.SensorKey, C: round1(t.Temperature)})
-		}
-		sort.Slice(s.Temps, func(i, j int) bool { return s.Temps[i].Name < s.Temps[j].Name })
-		if len(s.Temps) > 16 {
-			s.Temps = s.Temps[:16]
-		}
-	}
+	s.Temps = temps()
 
 	cur := &prevSample{t: now, net: map[string][2]uint64{}, disk: map[string][2]uint64{}, procs: map[int32]float64{}}
 

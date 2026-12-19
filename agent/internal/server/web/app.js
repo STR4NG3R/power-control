@@ -149,10 +149,7 @@ function render(s) {
   memRows.push(el("p", "dim small", "disponible " + fmtBytes(m.available) + " · cache " + fmtBytes(m.cached)));
   $("mem").replaceChildren(...memRows);
 
-  const temps = s.temps || [];
-  $("temps").replaceChildren(...(temps.length ? temps.map((t) =>
-    bar(t.name.replace(/-thermal$/, ""), t.c, t.c.toFixed(1) + " °C", 70, 85))
-    : [el("p", "dim small", "sin sensores disponibles")]));
+  renderTemps(s.temps || []);
 
   $("disks").replaceChildren(...(s.disks || []).map((d) =>
     bar(d.mount, (100 * d.used) / d.total, fmtPair(d.used, d.total), 75, 90)));
@@ -170,6 +167,37 @@ function render(s) {
     { h: "cpu%", num: true }, { h: "mem%", num: true }, { h: "rss", num: true }],
   s.procs.top.map((p) => [p.pid, p.user, p.name, p.state,
     { text: p.cpu.toFixed(1), cls: p.cpu >= 50 ? "warn-text" : "" }, p.mem.toFixed(1), fmtBytes(p.rss)]));
+}
+
+// Temperaturas por grupo. Umbrales (aviso, critico) por tipo; si el sensor
+// informa su maximo/critico, se usan esos.
+const TEMP_GROUPS = [
+  ["cpu", "cpu", 75, 90], ["gpu", "gpu", 80, 90], ["disk", "discos", 50, 60], ["board", "placa", 70, 85],
+  ["net", "red", 70, 85], ["battery", "batería", 45, 55], ["other", "otros", 70, 85],
+];
+
+function renderTemps(temps) {
+  const out = [];
+  for (const [g, label, warn, crit] of TEMP_GROUPS) {
+    const list = temps.filter((t) => (t.group || "other") === g);
+    if (!list.length) continue;
+    out.push(el("div", "tgroup", label));
+    for (const t of list) {
+      const name = t.name.replace(/-thermal$/, "");
+      if (t.state === "standby") {
+        const row = el("div", "row");
+        row.append(el("span", "lbl", name), el("span", "dim small", "en reposo (no se despierta para leerlo)"), el("span"));
+        out.push(row);
+        continue;
+      }
+      const c = t.crit || crit;
+      const w = t.high && t.high < c ? t.high : Math.min(warn, c - 5);
+      const b = bar(name, t.c, t.c.toFixed(1) + " °C", w, c);
+      b.title = name + (t.crit ? ` · crítico ${t.crit} °C` : "");
+      out.push(b);
+    }
+  }
+  $("temps").replaceChildren(...(out.length ? out : [el("p", "dim small", "sin sensores de temperatura disponibles")]));
 }
 
 async function tick() {

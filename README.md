@@ -11,7 +11,8 @@ The agents find each other on the LAN. From any node you can:
 
 - **wake** another node with Wake-on-LAN,
 - **shut down** or **suspend** another node with a signed request,
-- see live metrics (CPU, memory, disks, network, processes) of any node.
+- see live metrics of any node: CPU, memory, disks, network, processes, and
+  temperatures of the CPU, GPU, disks and board.
 
 An optional ESP32 relay board ([`esphome/`](esphome/)) can also cut and restore power
 to boards that can't wake by LAN. It first asks the agent to shut down cleanly.
@@ -239,6 +240,24 @@ Machines that only wake from sleep should use `--actions suspend`, so nobody
 powers them off by mistake.
 
 To wake a MAC from the terminal: `power-agent wake AA:BB:CC:DD:EE:FF`.
+
+## Temperatures
+
+The *temperaturas* box groups sensors into CPU, GPU, disks (*discos*), board
+(*placa*), network (*red*) and battery. Each bar turns yellow or red at that
+sensor's own limits when it reports them, or otherwise at defaults per group
+(for example 50/60 °C for disks and 75/90 °C for CPUs).
+
+| Source | Linux | macOS | Windows |
+|---|---|---|---|
+| CPU, board, Wi-Fi, NVMe, AMD/Intel/ARM GPU | kernel sensors (`/sys/class/hwmon`, thermal zones) | SMC sensors, if the system exposes them | ACPI thermal zones (often only one, or none) |
+| SATA/USB disks | `smartctl` from **smartmontools**, or the `drivetemp` module | `smartctl` (`brew install smartmontools`) | storage reliability counters (`Get-StorageReliabilityCounter`), or `smartctl` |
+| NVIDIA GPU | `nvidia-smi` | — | `nvidia-smi` |
+
+Disk temperatures are read every 5 minutes with `smartctl -n standby`, so
+sleeping disks in a NAS are **not woken up**. They show as *en reposo*
+(standby). On Windows, CPU temperature usually needs vendor tools; the agent
+shows what the system exposes.
 
 ## Security
 

@@ -221,6 +221,12 @@ async function post(url, body, method = "POST") {
 }
 
 const ACTION_LABEL = { shutdown: "apagar", suspend: "suspender" };
+const WOL_LABEL = {
+  on: { text: "WoL activado", cls: "ok-text" },
+  off: { text: "WoL desactivado", cls: "warn-text" },
+  unsupported: { text: "sin soporte de WoL", cls: "crit-text" },
+  unknown: { text: "WoL: ?", cls: "dim" },
+};
 
 function button(text, onClick, opts = {}) {
   const b = el("button", opts.danger ? "danger" : "", text);
@@ -255,10 +261,22 @@ function actionsCell(n, isSelf) {
   const enc = encodeURIComponent(n.id);
   // Solo las acciones posibles ahora: offline -> encender; online -> apagar/suspender.
   if (!isSelf && n.role === "agent" && !n.online) {
-    box.append(button("encender", async () => {
-      const r = await post(`/api/nodes/${enc}/wake`);
-      return `paquete mágico enviado a ${n.id} (${r.mac})`;
-    }, { disabled: !n.can_wake, title: n.can_wake ? "Wake-on-LAN" : "MAC desconocida" }));
+    // Sin soporte de WoL no se ofrece "encender" (la columna estado ya lo explica).
+    if (n.wol !== "unsupported") {
+      box.append(button("encender", async () => {
+        const r = await post(`/api/nodes/${enc}/wake`);
+        return `paquete mágico enviado a ${n.id} (${r.mac})`;
+      }, {
+        disabled: !n.can_wake,
+        title: !n.mac ? "MAC desconocida" : n.wol === "off" ? "WoL está desactivado en ese equipo; puede no despertar" : "Wake-on-LAN",
+      }));
+    }
+  }
+  if (isSelf && n.wol === "off") {
+    box.append(button("activar WoL", async () => {
+      const r = await post("/api/wol/enable");
+      return (r.done || []).join(" · ") || "Wake-on-LAN activado";
+    }, { title: "activa el paquete mágico en la tarjeta de red de este equipo" }));
   }
   if (n.role === "agent" && (n.online || isSelf)) {
     for (const a of n.actions || []) {
@@ -313,8 +331,10 @@ function renderNodes(d) {
       (n.relays || []).forEach((r) => rel.append(el("div", r.on ? "ok-text" : "dim", `${r.name} → ${r.agent}: ${r.on ? "on" : "off"}`)));
       row.push({ node: rel });
     }
-    row.push({ text: n.online ? "online" : `offline · ${fmtAge(n.age_s)}`, cls: n.online ? "ok-text" : "warn-text" },
-      { node: actionsCell(n, isSelf) });
+    const estado = el("span", n.online ? "ok-text" : "warn-text", n.online ? "online" : `offline · ${fmtAge(n.age_s)}`);
+    const wl = n.role === "agent" ? WOL_LABEL[n.wol || "unknown"] : null;
+    if (wl) estado.append(el("div", "small " + wl.cls, wl.text));
+    row.push({ node: estado }, { node: actionsCell(n, isSelf) });
     return row;
   });
   const cols = [{ h: "id" }, { h: "tipo" }, { h: "dirección" }, { h: "mac" }, { h: "equipo", cls: "wrap" }];

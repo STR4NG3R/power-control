@@ -36,6 +36,7 @@ import (
 	"power-control/agent/internal/service"
 	"power-control/agent/internal/store"
 	"power-control/agent/internal/wol"
+	"power-control/agent/internal/wolcfg"
 )
 
 var version = "dev" // -ldflags "-X main.version=v1.2.3"
@@ -56,6 +57,8 @@ func main() {
 		err = uninstall(args)
 	case "passwd":
 		err = passwd(args)
+	case "wol":
+		err = wolCmd(args)
 	case "wake":
 		err = wake(args)
 	case "gen-token":
@@ -83,6 +86,7 @@ Uso:
   power-agent install [opciones]    instala y arranca el servicio (root / administrador)
   power-agent uninstall [--purge]   quita el servicio (--purge borra token, usuario y nodos)
   power-agent passwd [--user NOMBRE] crea o cambia el usuario y la contrasena del dashboard
+  power-agent wol [enable]          comprueba si este equipo soporta Wake-on-LAN, o lo activa
   power-agent wake MAC              envia un paquete magico desde este equipo
   power-agent gen-token             imprime un token nuevo
   power-agent version
@@ -132,6 +136,7 @@ type runOpts struct {
 	config        *string
 	authFile      *string
 	noAuth        *bool
+	wolKeep       *bool
 	targets       multiFlag
 	lanCIDRs      multiFlag
 }
@@ -159,6 +164,7 @@ func newRunFlags(name string) *runOpts {
 	o.logLevel = fs.String("log-level", "info", "debug | info | warn | error")
 	o.logFile = fs.String("log-file", "", "archivo de log con rotacion a 5 MiB (vacio = solo stderr)")
 	o.authFile = fs.String("auth-file", p.Auth, "usuario y contrasena del dashboard (crealo con 'power-agent passwd')")
+	o.wolKeep = fs.Bool("wol-keep", false, "reactivar Wake-on-LAN al arrancar y si se desactiva (lo pone 'wol enable')")
 	o.noAuth = fs.Bool("no-auth", false, "dashboard sin usuario ni contrasena (solo para pruebas)")
 	o.config = fs.String("config", p.Config, "opciones guardadas por 'install' (las de la linea de comandos mandan; vacio = no leer)")
 	fs.Var(&o.targets, "discovery-target", "IP a la que enviar las consultas (repetible; por defecto, el broadcast de cada LAN)")
@@ -280,8 +286,10 @@ func run(args []string) error {
 	col.Start()
 	static := col.StaticInfo()
 	keys := proto.DeriveKeys(token)
+	wolMon := &wolcfg.Monitor{Keep: *o.wolKeep, Log: log.Info}
+	go wolMon.Start()
 	self := discovery.Self{ID: *o.nodeID, HTTPPort: *o.lanPort, Model: firstNonEmpty(static.Model, static.Hostname),
-		OS: runtime.GOOS, Actions: actions}
+		OS: runtime.GOOS, Actions: actions, WoL: wolMon.State}
 
 	disc := &discovery.Discovery{Key: keys.Discovery, Self: self, Port: *o.discPort,
 		BroadcastPort: *o.discBcastPort, Interval: max(5*time.Second, *o.discInterval), Store: st, Log: log}
@@ -295,7 +303,14 @@ func run(args []string) error {
 
 	srv := &server.Server{Self: self, Token: token, Keys: keys, Store: st, Disc: disc, Metrics: col,
 		Power: &power.Executor{DryRun: *o.dryRun, Delay: 2 * time.Second, Log: log}, LocalPort: *o.localPort, Log: log,
-		NoAuth: *o.noAuth}
+		NoAuth: *o.noAuth, WoL: wolMon}
+	if cfgPath := *o.config; cfgPath != "" {
+		srv.OnWoLEnabled = func() {
+			if err := setConfigKey(cfgPath, "wol-keep", "true"); err != nil {
+				log.Warn("no se pudo guardar wol-keep", "err", err)
+			}
+		}
+	}
 	if *o.noAuth {
 		log.Warn("dashboard SIN usuario ni contrasena (--no-auth)")
 	} else {
@@ -422,6 +437,29 @@ func install(args []string) error {
 			}
 		}
 	}
+	// Wake-on-LAN: comprobar, ofrecer activarlo o avisar si no hay soporte.
+	st := wolcfg.Check()
+	fmt.Println()
+	printWoL(os.Stdout, st)
+	switch st.State {
+	case wolcfg.Off:
+		if askYes("¿Activar Wake-on-LAN en este equipo?") {
+			if _, done, err := wolcfg.Enable(); err != nil {
+				fmt.Println("AVISO: no se pudo activar del todo:", err)
+			} else {
+				for _, d := range done {
+					fmt.Println("==>", d)
+				}
+				cfg["wol-keep"] = "true"
+			}
+		} else {
+			fmt.Println("    Puedes activarlo despues con: power-agent wol enable")
+		}
+	case wolcfg.Unsupported:
+		fmt.Println("AVISO: este equipo no se podra encender por red. Puede apagarse o suspenderse,")
+		fmt.Println("       pero para volver a encenderlo hara falta el boton (o el rele del ESP32).")
+	}
+	fmt.Println()
 	if err := saveConfig(cfgPath, cfg); err != nil {
 		return err
 	}

@@ -29,7 +29,8 @@ type Node struct {
 	Model    string    `json:"model,omitempty"`
 	OS       string    `json:"os,omitempty"`
 	Actions  []string  `json:"actions,omitempty"`
-	Signed   bool      `json:"signed_api"` // habla la API firmada /v1 (agente Go)
+	Signed   bool      `json:"signed_api"`    // habla la API firmada /v1 (agente Go)
+	WoL      string    `json:"wol,omitempty"` // on | off | unsupported | unknown (lo anuncia el propio nodo)
 	Relays   []Relay   `json:"relays,omitempty"`
 	LastSeen time.Time `json:"last_seen"`
 }
@@ -71,6 +72,9 @@ func (s *Store) Upsert(n Node) (isNew bool) {
 	old, ok := s.nodes[n.ID]
 	if ok && n.MAC == "" {
 		n.MAC = old.MAC
+	}
+	if ok && n.WoL == "" {
+		n.WoL = old.WoL
 	}
 	s.nodes[n.ID] = n
 	s.dirty = true

@@ -84,7 +84,8 @@ func startAgent(t *testing.T, peerPort int) (*Discovery, int) {
 	t.Helper()
 	st, _ := store.Open("")
 	d := &Discovery{Key: keys.Discovery, Port: 0, BroadcastPort: peerPort, Interval: time.Hour, Store: st,
-		Self:    Self{ID: "nas", HTTPPort: 8765, Model: "CM3588", OS: "linux", Actions: []string{"shutdown"}},
+		Self: Self{ID: "nas", HTTPPort: 8765, Model: "CM3588", OS: "linux", Actions: []string{"shutdown"},
+			WoL: func() string { return "off" }},
 		Targets: func() []string { return []string{"127.0.0.1"} }}
 	if err := d.Start(); err != nil {
 		t.Fatal(err)
@@ -105,6 +106,9 @@ func TestAgentAnswersESP32Query(t *testing.T) {
 		t.Fatal("el agente no respondio")
 	}
 	// Campos que exige power_discovery.cpp: role=agent, id valido, ip == IP de origen, puerto 1..65535.
+	if r["wol"] != "off" {
+		t.Fatalf("no anuncia el estado de WoL: %v", r["wol"])
+	}
 	if r["n"] != nonce || r["role"] != "agent" || r["id"] != "nas" || r["ip"] != "127.0.0.1" || r["port"] != 8765.0 {
 		t.Fatalf("respuesta incompatible con el ESP32: %v", r)
 	}
@@ -140,7 +144,8 @@ func TestAgentLearnsESP32AndPeers(t *testing.T) {
 			map[string]any{"name": "<bad>", "agent": "x", "on": true}}})
 	// Un agente Go que anuncia su MAC y sus acciones.
 	esp.send(agentPort, keys.Discovery, map[string]any{"t": "r", "n": nonce, "role": "agent", "id": "laptop",
-		"ip": "127.0.0.1", "port": 8765, "v": 2, "mac": "7C:76:35:8D:2D:72", "actions": []any{"suspend", "rm -rf"}})
+		"ip": "127.0.0.1", "port": 8765, "v": 2, "mac": "7C:76:35:8D:2D:72", "actions": []any{"suspend", "rm -rf"},
+		"wol": "unsupported"})
 	// Un agente Python (sin "v" ni "actions").
 	esp.send(agentPort, keys.Discovery, map[string]any{"t": "r", "n": nonce, "role": "agent", "id": "opi",
 		"ip": "127.0.0.1", "port": 8765})
@@ -158,7 +163,10 @@ func TestAgentLearnsESP32AndPeers(t *testing.T) {
 		t.Fatalf("agente Go mal registrado: %+v", lap)
 	}
 	opi, ok := d.Store.Get("opi")
-	if !ok || opi.Signed || strings.Join(opi.Actions, ",") != "shutdown" {
+	if lap.WoL != "unsupported" {
+		t.Fatalf("wol no leido: %q", lap.WoL)
+	}
+	if !ok || opi.Signed || opi.WoL != "" || strings.Join(opi.Actions, ",") != "shutdown" {
 		t.Fatalf("agente Python mal registrado: %+v", opi)
 	}
 	if !d.Online(opi) {

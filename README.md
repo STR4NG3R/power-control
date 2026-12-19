@@ -19,7 +19,8 @@ to boards that can't wake by LAN. It first asks the agent to shut down cleanly.
 ![Dashboard](docs/screenshots/dashboard.png)
 
 > The dashboard UI is in Spanish: *encender* = wake, *apagar* = shut down,
-> *suspender* = suspend, *olvidar* = forget, *cerrar sesión* = log out.
+> *suspender* = suspend, *olvidar* = forget, *cerrar sesión* = log out,
+> *activar WoL* = enable WoL, *sin soporte de WoL* = no WoL support.
 
 ## Screenshots
 
@@ -29,7 +30,8 @@ to boards that can't wake by LAN. It first asks the agent to shut down cleanly.
 
 **Nodes.** Each row shows only the actions that are possible right now: offline
 nodes can be woken, online nodes can be shut down or suspended. Each node decides
-which actions it accepts.
+which actions it accepts. Under the status, every node reports whether it can be
+woken by LAN. Nodes without WoL support get no *wake* button.
 
 ![Nodes](docs/screenshots/nodes.png)
 
@@ -163,6 +165,7 @@ defaults. You can also edit the file by hand and restart the service.
 | `--lan-cidr` | — | Extra network to treat as LAN, for example `10.8.0.0/24`. Repeatable; passing it again replaces the whole list. |
 | `--auth-file` | see [Ports and files](#ports-and-files) | Dashboard user and password hash (created with `passwd`). |
 | `--no-auth` | off | Dashboard without login. For testing only. |
+| `--wol-keep` | off | Turn Wake-on-LAN back on at boot and if it gets disabled. Set by `wol enable`. |
 | `--log-file` | Linux: none (journald); macOS and Windows: set by `install` | Log file, rotated at 5 MiB (one `.1` copy kept). Empty = stderr only. |
 
 ```sh
@@ -179,11 +182,51 @@ The config file is JSON with the same option names:
 
 Run `power-agent run -h` for every option.
 
-## Enable Wake-on-LAN
+## Wake-on-LAN
 
 The agent learns each node's MAC address while the node is online, and stores it
 on disk so it can wake that node later. The sleeping machine must have WoL
-enabled:
+enabled on its network card.
+
+### Detect and enable it
+
+`power-agent` checks the network card of each machine and tells you whether it
+supports Wake-on-LAN:
+
+```sh
+power-agent wol              # status of every physical interface
+sudo power-agent wol enable  # enable it where supported
+```
+
+```text
+Wake-on-LAN: SOPORTADO pero DESACTIVADO (activalo con 'power-agent wol enable')
+  enp1s0f1       ethernet 98:28:a6:26:e1:7d soportado   desactivado
+  wlp2s0         wifi     7c:76:35:8d:2d:72 soportado   desactivado  <- LAN
+                 Wi-Fi: solo despierta desde suspension
+```
+
+- **During `install`**, the agent shows this status. If WoL is supported but off,
+  it asks whether to enable it. If the card has no WoL support, it warns you
+  that this machine can't be woken by LAN.
+- **In the dashboard**, the *activar WoL* button on your own row enables it.
+- **Other nodes see the result.** Each agent announces its WoL status, so the
+  node list shows *WoL activado*, *WoL desactivado* or *sin soporte de WoL*.
+- **It stays on.** After enabling, the agent saves `wol-keep` in its options and
+  turns WoL back on at boot, or if a driver reload clears it.
+
+What it checks and changes on each system:
+
+| System | Check | Enable |
+|---|---|---|
+| Linux, Ethernet | `ethtool` WoL flags (ioctl) and `device/power/wakeup` | magic packet on the card, wakeup allowed, and `802-3-ethernet.wake-on-lan magic` in NetworkManager profiles |
+| Linux, Wi-Fi | `iw phy … info` / `wowlan show` (needs `iw`) | `iw phy … wowlan enable magic-packet`, and `wake-on-wlan magic` in the active NetworkManager profile |
+| macOS | `pmset -g cap` / `womp` | `pmset -a womp 1` |
+| Windows | `Get-NetAdapterPowerManagement`, `powercfg /devicequery wake_armed`, Fast Startup | `Set-NetAdapterPowerManagement -WakeOnMagicPacket Enabled` and `powercfg /deviceenablewake` |
+
+The **BIOS/UEFI** setting, needed to wake from power-off, can't be read from the
+operating system. Check it by hand.
+
+### Manual setup and limits
 
 | System | How | Wakes from |
 |---|---|---|
@@ -237,6 +280,8 @@ requests with `Content-Type: application/json`.
 | `POST /api/login` | `{"user":"admin","password":"..."}` | starts a session (cookie) |
 | `POST /api/logout` | `{}` | ends the session |
 | `GET /api/auth` | | whether a user exists and who is logged in (no session needed) |
+| `GET /api/wol[?refresh=1]` | | Wake-on-LAN status of this machine, per interface |
+| `POST /api/wol/enable` | `{}` | enable Wake-on-LAN on this machine |
 | `GET /api/nodes` | | this node and all known nodes (online, MAC, actions) |
 | `GET /api/stats[?node=ID]` | | metrics of this node or of another agent |
 | `POST /api/nodes/{id}/wake` | `{}` | Wake-on-LAN to the node's learned MAC |
@@ -278,9 +323,9 @@ ports.
   than 60 s. Enable NTP.
 - **The *wake* button is disabled.** The node's MAC isn't known yet. Turn the node
   on once with the agent running, so the agent learns its MAC.
-- **Wake does nothing.** WoL is not enabled on that machine (see the table
-  above), or the machine was fully powered off and it only supports waking from
-  sleep.
+- **Wake does nothing.** Run `power-agent wol` on that machine. WoL may be off,
+  unsupported, or only able to wake from sleep (Wi-Fi, Macs). To wake from
+  power-off, WoL must also be enabled in the BIOS.
 
 ## Development
 

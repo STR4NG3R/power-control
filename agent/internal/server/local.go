@@ -17,6 +17,7 @@ import (
 	"power-control/agent/internal/proto"
 	"power-control/agent/internal/store"
 	"power-control/agent/internal/wol"
+	"power-control/agent/internal/wolcfg"
 )
 
 //go:embed web
@@ -96,6 +97,8 @@ func (s *Server) LocalHandler() http.Handler {
 	api.HandleFunc("POST /api/nodes/{id}/power", s.apiPower)
 	api.HandleFunc("DELETE /api/nodes/{id}", s.apiForget)
 	api.HandleFunc("POST /api/wake", s.apiWakeMAC)
+	api.HandleFunc("GET /api/wol", s.apiWoL)
+	api.HandleFunc("POST /api/wol/enable", s.apiWoLEnable)
 	api.HandleFunc("GET /{$}", serveFile("/"))
 	api.HandleFunc("GET /app.js", serveFile("/app.js"))
 	api.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { writeText(w, 404, "not found") })
@@ -123,6 +126,7 @@ type selfView struct {
 	Port    int      `json:"port"`
 	MACs    []string `json:"macs"`
 	IPs     []string `json:"ips"`
+	WoL     string   `json:"wol"`
 }
 
 type nodeView struct {
@@ -135,7 +139,7 @@ type nodeView struct {
 
 func (s *Server) selfView() selfView {
 	v := selfView{ID: s.Self.ID, Role: "agent", Self: true, Online: true, Model: s.Self.Model, OS: s.Self.OS,
-		Actions: s.Self.Actions, Port: s.Self.HTTPPort, MACs: []string{}, IPs: []string{}}
+		Actions: s.Self.Actions, Port: s.Self.HTTPPort, MACs: []string{}, IPs: []string{}, WoL: s.WoL.State()}
 	seen := map[string]bool{}
 	for _, l := range netutil.LANs() {
 		v.IPs = append(v.IPs, l.IP.String())
@@ -152,7 +156,7 @@ func (s *Server) apiNodes(w http.ResponseWriter, r *http.Request) {
 	for _, n := range s.Store.List() {
 		nodes = append(nodes, nodeView{Node: n, Online: s.Disc.Online(n),
 			AgeS:    float64(int64(time.Since(n.LastSeen).Seconds()*10)) / 10,
-			CanWake: n.MAC != "" && n.Role == "agent", CanStats: n.Signed})
+			CanWake: n.MAC != "" && n.Role == "agent" && n.WoL != wolcfg.Unsupported, CanStats: n.Signed})
 	}
 	writeJSON(w, 200, map[string]any{"self": s.selfView(), "nodes": nodes})
 }
@@ -318,4 +322,44 @@ func contains(list []string, v string) bool {
 func LocalAddrs(port int) []string {
 	p := strconv.Itoa(port)
 	return []string{net.JoinHostPort("127.0.0.1", p), net.JoinHostPort("::1", p)}
+}
+
+// apiWoL devuelve el detalle de Wake-on-LAN de este equipo (?refresh=1 vuelve a comprobar).
+func (s *Server) apiWoL(w http.ResponseWriter, r *http.Request) {
+	if s.WoL == nil {
+		writeJSON(w, 501, map[string]string{"error": "deteccion de Wake-on-LAN desactivada"})
+		return
+	}
+	st := s.WoL.Status()
+	if r.URL.Query().Get("refresh") == "1" || st.State == "" {
+		st = s.WoL.Refresh()
+	}
+	writeJSON(w, 200, st)
+}
+
+// apiWoLEnable activa WoL en este equipo (el agente corre como root/SYSTEM).
+func (s *Server) apiWoLEnable(w http.ResponseWriter, r *http.Request) {
+	if s.WoL == nil {
+		writeJSON(w, 501, map[string]string{"error": "deteccion de Wake-on-LAN desactivada"})
+		return
+	}
+	_, done, err := wolcfg.Enable()
+	st := s.WoL.Refresh()
+	if done == nil {
+		done = []string{}
+	}
+	resp := map[string]any{"status": st, "done": done}
+	if err != nil {
+		resp["error"] = err.Error()
+		writeJSON(w, 500, resp)
+		return
+	}
+	if st.State == wolcfg.On {
+		s.WoL.SetKeep(true) // reactivarlo si el driver lo olvida
+		if s.OnWoLEnabled != nil {
+			s.OnWoLEnabled()
+		}
+	}
+	s.Log.Info("Wake-on-LAN activado desde el dashboard", "state", st.State, "cambios", done)
+	writeJSON(w, 200, resp)
 }

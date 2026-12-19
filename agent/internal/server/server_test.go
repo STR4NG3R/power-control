@@ -298,6 +298,9 @@ func TestLocalWakeValidation(t *testing.T) {
 	if w := serve(h, localReq("POST", "/api/nodes/laptop/wake", "{}")); w.Code != 400 {
 		t.Errorf("a si mismo: %d", w.Code)
 	}
+	if w := serve(h, localReq("GET", "/api/wol", "")); w.Code != 501 {
+		t.Errorf("/api/wol sin monitor: %d", w.Code)
+	}
 }
 
 // ------------------------------------------------------------------ nodo a nodo
@@ -389,6 +392,15 @@ func TestNodesListAndForget(t *testing.T) {
 	}
 	if resp.Self.ID != "laptop" || len(resp.Nodes) != 1 || !resp.Nodes[0].Online || !resp.Nodes[0].CanWake {
 		t.Fatalf("lista: %+v", resp)
+	}
+	// Un nodo que anuncia que no soporta WoL no se ofrece para encender.
+	n, _ := me.Store.Get("nas")
+	n.WoL = "unsupported"
+	me.Store.Upsert(n)
+	resp.Nodes = nil
+	json.Unmarshal(serve(h, localReq("GET", "/api/nodes", "")).Body.Bytes(), &resp)
+	if resp.Nodes[0].CanWake || resp.Nodes[0].WoL != "unsupported" {
+		t.Fatalf("sin soporte de WoL: %+v", resp.Nodes[0])
 	}
 	if w := serve(h, localReq("DELETE", "/api/nodes/nas", "{}")); w.Code != 200 {
 		t.Fatalf("olvidar: %d", w.Code)

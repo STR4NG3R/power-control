@@ -30,6 +30,7 @@ import (
 	"power-control/agent/internal/power"
 	"power-control/agent/internal/proto"
 	"power-control/agent/internal/store"
+	"power-control/agent/internal/wolcfg"
 )
 
 const (
@@ -58,8 +59,11 @@ type Server struct {
 	Power     *power.Executor
 	LocalPort int
 	Sessions  *Sessions // login del dashboard
-	NoAuth    bool      // sin login (solo pruebas / --no-auth)
-	Log       *slog.Logger
+	WoL       *wolcfg.Monitor
+	// OnWoLEnabled se llama tras activar WoL desde el dashboard (guarda wol-keep).
+	OnWoLEnabled func()
+	NoAuth       bool // sin login (solo pruebas / --no-auth)
+	Log          *slog.Logger
 	// Now permite fijar el reloj en pruebas.
 	Now func() time.Time
 

@@ -12,6 +12,7 @@ import (
 	"power-control/agent/internal/netutil"
 	"power-control/agent/internal/proto"
 	"power-control/agent/internal/store"
+	"power-control/agent/internal/wolcfg"
 )
 
 const (
@@ -30,6 +31,7 @@ type Self struct {
 	Model    string
 	OS       string
 	Actions  []string
+	WoL      func() string // estado de Wake-on-LAN de este equipo (wolcfg)
 }
 
 type Discovery struct {
@@ -236,6 +238,9 @@ func (d *Discovery) onQuery(msg map[string]any, nonce string, src *net.UDPAddr) 
 		// Extensiones (el ESP32 y el agente Python las ignoran):
 		"v": 2, "os": d.Self.OS, "actions": d.Self.Actions,
 	}
+	if d.Self.WoL != nil {
+		reply["wol"] = d.Self.WoL()
+	}
 	if hw := netutil.MACFor(local); len(hw) == 6 {
 		reply["mac"] = hw.String()
 	}
@@ -272,6 +277,9 @@ func (d *Discovery) onResponse(msg map[string]any, nonce string, src *net.UDPAdd
 		Model: proto.CleanText(msg["model"], 48), OS: proto.CleanText(msg["os"], 48), LastSeen: now}
 	if v, ok := intField(msg["v"]); ok && v >= 2 && role == "agent" {
 		node.Signed = true
+	}
+	if w, _ := msg["wol"].(string); wolcfg.ValidState(w) {
+		node.WoL = w
 	}
 	if m, _ := msg["mac"].(string); m != "" {
 		if hw, err := net.ParseMAC(m); err == nil && len(hw) == 6 {

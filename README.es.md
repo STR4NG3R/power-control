@@ -27,7 +27,9 @@ un apagado ordenado.
 
 **Nodos.** Cada fila muestra solo las acciones posibles en ese momento: a los
 nodos offline se les puede encender, y a los online apagar o suspender. Cada nodo
-decide qué acciones acepta.
+decide qué acciones acepta. Bajo el estado, cada nodo indica si se puede
+encender por red. A los nodos sin soporte de WoL no se les muestra el botón
+*encender*.
 
 ![Nodos](docs/screenshots/nodes.png)
 
@@ -165,6 +167,7 @@ por defecto. También puedes editar el archivo a mano y reiniciar el servicio.
 | `--lan-cidr` | — | Red adicional considerada LAN, por ejemplo `10.8.0.0/24`. Repetible; si la vuelves a pasar, reemplaza la lista completa. |
 | `--auth-file` | ver [Puertos y archivos](#puertos-y-archivos) | Usuario y hash de la contraseña del dashboard (se crea con `passwd`). |
 | `--no-auth` | no | Dashboard sin inicio de sesión. Solo para pruebas. |
+| `--wol-keep` | no | Reactiva Wake-on-LAN al arrancar y si se desactiva. Lo pone `wol enable`. |
 | `--log-file` | Linux: ninguno (journald); macOS y Windows: lo pone `install` | Archivo de log, rotado a 5 MiB (se guarda una copia `.1`). Vacío = solo stderr. |
 
 ```sh
@@ -181,10 +184,53 @@ El archivo de configuración es JSON con los mismos nombres de opción:
 
 `power-agent run -h` muestra todas las opciones.
 
-## Activar Wake-on-LAN
+## Wake-on-LAN
 
 El agente aprende la MAC de cada nodo mientras está online, y la guarda en disco
-para poder despertarlo después. El equipo dormido debe tener WoL activado:
+para poder despertarlo después. El equipo dormido debe tener WoL activado en su
+tarjeta de red.
+
+### Detectarlo y activarlo
+
+`power-agent` revisa la tarjeta de red de cada equipo y te dice si soporta
+Wake-on-LAN:
+
+```sh
+power-agent wol              # estado de cada interfaz física
+sudo power-agent wol enable  # lo activa donde haya soporte
+```
+
+```text
+Wake-on-LAN: SOPORTADO pero DESACTIVADO (activalo con 'power-agent wol enable')
+  enp1s0f1       ethernet 98:28:a6:26:e1:7d soportado   desactivado
+  wlp2s0         wifi     7c:76:35:8d:2d:72 soportado   desactivado  <- LAN
+                 Wi-Fi: solo despierta desde suspension
+```
+
+- **Durante `install`**, el agente muestra este estado. Si WoL está soportado
+  pero desactivado, pregunta si quieres activarlo. Si la tarjeta no lo soporta,
+  avisa de que ese equipo no se podrá encender por red.
+- **En el dashboard**, el botón *activar WoL* de tu propia fila lo activa.
+- **Los demás nodos ven el resultado.** Cada agente anuncia su estado de WoL, y
+  la lista de nodos muestra *WoL activado*, *WoL desactivado* o
+  *sin soporte de WoL*.
+- **Se mantiene activado.** Tras activarlo, el agente guarda `wol-keep` en sus
+  opciones y lo vuelve a activar al arrancar, o si un reinicio del driver lo
+  borra.
+
+Qué revisa y qué cambia en cada sistema:
+
+| Sistema | Revisa | Activa |
+|---|---|---|
+| Linux, Ethernet | flags WoL de `ethtool` (ioctl) y `device/power/wakeup` | paquete mágico en la tarjeta, permiso para despertar, y `802-3-ethernet.wake-on-lan magic` en los perfiles de NetworkManager |
+| Linux, Wi-Fi | `iw phy … info` / `wowlan show` (necesita `iw`) | `iw phy … wowlan enable magic-packet`, y `wake-on-wlan magic` en el perfil activo de NetworkManager |
+| macOS | `pmset -g cap` / `womp` | `pmset -a womp 1` |
+| Windows | `Get-NetAdapterPowerManagement`, `powercfg /devicequery wake_armed`, Inicio rápido | `Set-NetAdapterPowerManagement -WakeOnMagicPacket Enabled` y `powercfg /deviceenablewake` |
+
+La opción de la **BIOS/UEFI**, necesaria para despertar desde apagado, no se
+puede leer desde el sistema operativo. Revísala a mano.
+
+### Configuración manual y límites
 
 | Sistema | Cómo | Despierta desde |
 |---|---|---|
@@ -240,6 +286,8 @@ sesión una vez con `POST /api/login` y envía la cookie que devuelve. Envía lo
 | `POST /api/login` | `{"user":"admin","password":"..."}` | inicia una sesión (cookie) |
 | `POST /api/logout` | `{}` | cierra la sesión |
 | `GET /api/auth` | | si existe un usuario y quién inició sesión (no necesita sesión) |
+| `GET /api/wol[?refresh=1]` | | estado de Wake-on-LAN de este equipo, por interfaz |
+| `POST /api/wol/enable` | `{}` | activa Wake-on-LAN en este equipo |
 | `GET /api/nodes` | | este nodo y los conocidos (online, MAC, acciones) |
 | `GET /api/stats[?node=ID]` | | métricas de este nodo o de otro agente |
 | `POST /api/nodes/{id}/wake` | `{}` | Wake-on-LAN a la MAC aprendida del nodo |
@@ -281,8 +329,10 @@ los puertos LAN.
   de 60 s. Activa NTP.
 - **El botón *encender* está deshabilitado.** Aún no se conoce la MAC del nodo.
   Enciéndelo una vez con el agente corriendo, para que el agente la aprenda.
-- **Encender no hace nada.** El equipo no tiene WoL activado (ver la tabla de
-  arriba), o estaba apagado del todo y solo despierta desde suspensión.
+- **Encender no hace nada.** Ejecuta `power-agent wol` en ese equipo. WoL puede
+  estar desactivado, no estar soportado, o solo despertar desde suspensión
+  (Wi-Fi, Mac). Para despertar desde apagado, también debe estar activado en la
+  BIOS.
 
 ## Desarrollo
 

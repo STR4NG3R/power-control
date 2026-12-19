@@ -1,0 +1,249 @@
+# power-control
+
+[![ci](https://github.com/STR4NG3R/power-control/actions/workflows/ci.yml/badge.svg)](https://github.com/STR4NG3R/power-control/actions/workflows/ci.yml)
+
+[English](README.md)
+
+Enciende, apaga o suspende los equipos de tu red de casa desde cualquiera de ellos.
+
+Cada equipo corre **`power-agent`**, un solo binario para Linux, macOS y Windows.
+Los agentes se encuentran solos en la LAN. Desde cualquier nodo puedes:
+
+- **encender** otro nodo con Wake-on-LAN,
+- **apagar** o **suspender** otro nodo con una petición firmada,
+- ver las métricas en vivo (CPU, memoria, discos, red, procesos) de cualquier nodo.
+
+Una placa ESP32 con relés, opcional ([`esphome/`](esphome/)), también puede cortar
+y devolver la energía a placas que no despiertan por red. Antes le pide al agente
+un apagado ordenado.
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+## Capturas
+
+**Nodos.** Cada fila muestra solo las acciones posibles en ese momento: a los
+nodos offline se les puede encender, y a los online apagar o suspender. Cada nodo
+decide qué acciones acepta.
+
+![Nodos](docs/screenshots/nodes.png)
+
+**Métricas de cualquier nodo.** Haz clic en el nombre de un nodo para ver sus
+métricas desde este equipo.
+
+![Nodo remoto](docs/screenshots/remote-node.png)
+
+## Instalar
+
+### 1. Descargar
+
+Baja el archivo de cada equipo desde
+[**Releases**](https://github.com/STR4NG3R/power-control/releases/latest):
+
+| Equipo | Archivo |
+|---|---|
+| PC Linux o NAS x86 | `power-agent_<versión>_linux_amd64.tar.gz` |
+| Placas ARM de 64 bits (Orange Pi 5, CM3588, Raspberry Pi 4/5) | `..._linux_arm64.tar.gz` |
+| Raspberry Pi con sistema de 32 bits | `..._linux_armv7.tar.gz` |
+| Mac con Apple Silicon (M1–M4) | `..._darwin_arm64.tar.gz` |
+| Mac Intel | `..._darwin_amd64.tar.gz` |
+| Windows | `..._windows_amd64.zip` (o `windows_arm64`) |
+
+El archivo `SHA256SUMS` del release sirve para verificar la descarga.
+
+### 2. Instalar el servicio
+
+Todos los nodos, y el ESP32 si lo usas, deben compartir **el mismo token**. En el
+primer equipo, deja vacía la pregunta del token y el instalador genera uno.
+Copia ese archivo de token a los demás equipos.
+
+**Linux**
+
+```sh
+tar xzf power-agent_*_linux_amd64.tar.gz
+cd power-agent_*_linux_amd64
+sudo ./power-agent install
+```
+
+El binario se copia a `/usr/local/bin`, y se crea y arranca el servicio systemd
+`power-agent`. El token queda en `/etc/power-agent.token`.
+
+**macOS**
+
+```sh
+tar xzf power-agent_*_darwin_arm64.tar.gz
+cd power-agent_*_darwin_arm64
+xattr -d com.apple.quarantine power-agent   # el binario no está firmado por Apple
+sudo ./power-agent install
+```
+
+Se crea un LaunchDaemon (`com.power-control.agent`) y se permite el binario en el
+firewall de macOS.
+
+**Windows**: abre PowerShell **como administrador**:
+
+```powershell
+Expand-Archive power-agent_*_windows_amd64.zip -DestinationPath .
+cd power-agent_*_windows_amd64
+.\power-agent.exe install
+```
+
+Se crea un servicio de Windows (`power-agent`) y una regla de firewall para redes
+privadas y de dominio. Si tu red está marcada como *Pública*, cámbiala a
+*Privada*.
+
+**Demás nodos: reutiliza el token**
+
+```sh
+# Copia el token del primer nodo, por ejemplo:
+#   Linux:   /etc/power-agent.token
+#   macOS:   /Library/Application Support/power-agent/token
+#   Windows: C:\ProgramData\power-agent\token
+sudo ./power-agent install --token-from ./token
+```
+
+También puedes pegarlo cuando lo pida; no se muestra en pantalla. Si usas el
+ESP32, el token es `agent_token` en `esphome/secrets.yaml`.
+
+### 3. Abrir el dashboard
+
+En **ese mismo equipo**, abre <http://127.0.0.1:8770/>.
+
+Los demás nodos aparecen en unos 30 segundos. Para buscarlos ya, pulsa
+*buscar ahora*.
+
+### Actualizar o desinstalar
+
+Para actualizar, vuelve a ejecutar `install` con el binario nuevo. Se conservan
+el token y la lista de nodos conocidos. El servicio se reescribe con las opciones
+de esa ejecución, así que vuelve a pasar las mismas (por ejemplo `--actions suspend`).
+
+```sh
+sudo ./power-agent uninstall            # quita el servicio
+sudo ./power-agent uninstall --purge    # además borra el token y los nodos
+```
+
+## Opciones por nodo
+
+Se pasan a `install`, que las guarda en el servicio:
+
+| Opción | Por defecto | Para qué |
+|---|---|---|
+| `--actions` | `shutdown,suspend` | Qué pueden pedirle **otros** nodos a este. |
+| `--node-id` | hostname | Nombre en la red. El campo `agent:` del ESP32 se refiere a él. |
+| `--dry-run` | no | Registra las órdenes de energía sin ejecutarlas. |
+| `--lan-cidr` | — | Red adicional considerada LAN, por ejemplo `10.8.0.0/24`. Repetible. |
+
+```sh
+sudo ./power-agent install --actions suspend    # laptop o Mac por Wi-Fi: solo suspender
+sudo ./power-agent install --actions shutdown   # NAS detrás del relé del ESP32
+```
+
+`power-agent run -h` muestra todas las opciones.
+
+## Activar Wake-on-LAN
+
+El agente aprende la MAC de cada nodo mientras está online, y la guarda en disco
+para poder despertarlo después. El equipo dormido debe tener WoL activado:
+
+| Sistema | Cómo | Despierta desde |
+|---|---|---|
+| Linux, Ethernet | `nmcli connection modify "<conexión>" 802-3-ethernet.wake-on-lan magic`, y WoL en la BIOS/UEFI | suspensión; apagado si la BIOS lo permite |
+| Linux, Wi-Fi | `nmcli connection modify "<red>" 802-11-wireless.wake-on-wlan magic` (revisa el soporte WoWLAN con `iw phy`) | solo suspensión |
+| macOS | `sudo pmset -a womp 1` (*Ajustes → Energía → Despertar para acceso a la red*) | solo suspensión; más fiable por Ethernet |
+| Windows | *Administrador de dispositivos → adaptador de red → Administración de energía*: permitir que active el equipo; *Opciones avanzadas → Wake on Magic Packet*; WoL en la BIOS. Desactiva *Inicio rápido* para despertar desde apagado. | suspensión; apagado si la BIOS lo permite |
+
+Los equipos que solo despiertan desde suspensión deben usar `--actions suspend`,
+para que nadie los apague por error.
+
+Para despertar una MAC desde la terminal: `power-agent wake AA:BB:CC:DD:EE:FF`.
+
+## Seguridad
+
+- **El dashboard y la API REST solo escuchan en `127.0.0.1:8770`.** No son
+  accesibles desde la red. Se rechazan las peticiones cuyo `Host` no sea
+  `127.0.0.1`, `localhost` o `[::1]` (esto bloquea el DNS rebinding). También se
+  rechazan si el `Origin` no es el propio dashboard, si `Sec-Fetch-Site` es
+  cruzado, o si una escritura no es `application/json`. Así, otras páginas
+  abiertas en tu navegador no pueden enviar órdenes. Nunca se envían cabeceras
+  CORS.
+- **Entre nodos: solo LAN.** Se ignoran paquetes y conexiones desde fuera de tus
+  redes locales privadas. Eso incluye Tailscale y otras VPN, los bridges de
+  Docker e internet.
+- **Descubrimiento (UDP 8766):** los paquetes van firmados con HMAC-SHA256, con
+  una clave derivada del token. El token nunca viaja por UDP. Una respuesta solo
+  se acepta si contesta a una consulta propia reciente y su IP firmada coincide
+  con la IP real de origen.
+- **API entre nodos (TCP 8765, `/v1/*`):** cada petición va firmada sobre el
+  método, la ruta, el nodo destino, la hora (±60 s, mantén NTP activo) y el
+  cuerpo, y lleva un nonce de un solo uso.
+- **Compatibilidad con el ESP32:** `GET /health` (sin auth) y `POST /shutdown` con
+  la cabecera `X-Token`. Ese token viaja en claro por la LAN, así que úsalo solo
+  en tu red de casa.
+- El token y la lista de nodos tienen permisos `600`. En Windows, su ACL solo
+  permite a SYSTEM y a los Administradores.
+
+## API REST local
+
+Todas las rutas están en `http://127.0.0.1:8770`. Envía los `POST` y `DELETE`
+con `Content-Type: application/json`.
+
+| Método y ruta | Cuerpo | Qué hace |
+|---|---|---|
+| `GET /api/nodes` | | este nodo y los conocidos (online, MAC, acciones) |
+| `GET /api/stats[?node=ID]` | | métricas de este nodo o de otro agente |
+| `POST /api/nodes/{id}/wake` | `{}` | Wake-on-LAN a la MAC aprendida del nodo |
+| `POST /api/nodes/{id}/power` | `{"action":"shutdown"}` o `"suspend"` | apaga o suspende ese nodo (o este, con su propio id) |
+| `POST /api/wake` | `{"mac":"aa:bb:cc:dd:ee:ff"}` | Wake-on-LAN a cualquier MAC |
+| `POST /api/discover` | `{}` | busca nodos ya |
+| `DELETE /api/nodes/{id}` | `{}` | olvida un nodo |
+
+```sh
+curl -X POST -H 'Content-Type: application/json' -d '{"action":"suspend"}' \
+  http://127.0.0.1:8770/api/nodes/mac-mini/power
+```
+
+## Puertos y archivos
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Binario | `/usr/local/bin/power-agent` | `/usr/local/bin/power-agent` | `%ProgramFiles%\power-agent\power-agent.exe` |
+| Token | `/etc/power-agent.token` | `/Library/Application Support/power-agent/token` | `%ProgramData%\power-agent\token` |
+| Nodos conocidos | `/var/lib/power-agent/nodes.json` | `.../power-agent/nodes.json` | `%ProgramData%\power-agent\nodes.json` |
+| Servicio | systemd `power-agent` | LaunchDaemon `com.power-control.agent` | servicio `power-agent` |
+| Logs | `journalctl -u power-agent` | `/var/log/power-agent.log` | sin archivo de log: detén el servicio y ejecuta `power-agent.exe run` en una consola de administrador |
+
+Los puertos LAN son **8765/tcp** y **8766/udp**. El puerto **8770/tcp** es solo
+de loopback. Con `ufw` en Linux, el instalador muestra los comandos para abrir
+los puertos LAN.
+
+## Problemas comunes
+
+- **No aparecen otros nodos.** Revisa que todos usen el mismo token, estén en la
+  misma LAN y que el firewall permita 8765/tcp y 8766/udp. Mira los logs de la
+  tabla anterior.
+- **"unauthorized (reloj desfasado)":** los relojes de los dos nodos difieren más
+  de 60 s. Activa NTP.
+- **El botón *encender* está deshabilitado.** Aún no se conoce la MAC del nodo.
+  Enciéndelo una vez con el agente corriendo, para que el agente la aprenda.
+- **Encender no hace nada.** El equipo no tiene WoL activado (ver la tabla de
+  arriba), o estaba apagado del todo y solo despierta desde suspensión.
+
+## Desarrollo
+
+```sh
+cd agent
+make test                  # go vet + go test -race
+make build                 # binario para este sistema
+make dist VERSION=v1.0.0   # todos los sistemas en dist/ + SHA256SUMS
+./power-agent run --token-file /tmp/token --state-file /tmp/nodes.json --dry-run
+```
+
+Para publicar un release con los binarios, empuja una etiqueta `v*`:
+`git tag v1.0.0 && git push origin v1.0.0`.
+
+Estructura:
+
+- `agent/`: código Go (`cmd/power-agent`, `internal/...`). El dashboard va
+  embebido desde `internal/server/web`.
+- `esphome/`: firmware del ESP32-S3 con relés y su componente `power_discovery`.
+- `.github/workflows/`: CI (tests en Linux, macOS y Windows) y release.

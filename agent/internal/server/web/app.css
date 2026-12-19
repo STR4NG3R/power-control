@@ -115,3 +115,6 @@ tr.selected td { background: #1f2a37; }
 .toolbar { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .6rem; }
 .toolbar input { font: inherit; color: var(--text); background: var(--track); border: 1px solid var(--line);
   border-radius: 4px; padding: .1rem .4rem; width: 19ch; }
+#nodes td.wrap { white-space: normal; min-width: 14ch; }
+#nodes td:last-child { white-space: nowrap; }
+#nodes td { vertical-align: middle; }

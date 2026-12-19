@@ -244,21 +244,19 @@ function selectNode(id) {
 function actionsCell(n, isSelf) {
   const box = el("span");
   const enc = encodeURIComponent(n.id);
-  if (!isSelf && n.role === "agent") {
+  // Solo las acciones posibles ahora: offline -> encender; online -> apagar/suspender.
+  if (!isSelf && n.role === "agent" && !n.online) {
     box.append(button("encender", async () => {
       const r = await post(`/api/nodes/${enc}/wake`);
       return `paquete mágico enviado a ${n.id} (${r.mac})`;
-    }, { disabled: !n.can_wake || n.online, title: n.can_wake ? "Wake-on-LAN" : "MAC desconocida" }));
+    }, { disabled: !n.can_wake, title: n.can_wake ? "Wake-on-LAN" : "MAC desconocida" }));
   }
-  if (n.role === "agent") {
+  if (n.role === "agent" && (n.online || isSelf)) {
     for (const a of n.actions || []) {
       box.append(button(ACTION_LABEL[a] || a, async () => {
         await post(`/api/nodes/${enc}/power`, { action: a });
         return `${ACTION_LABEL[a] || a}: orden enviada a ${n.id}`;
-      }, {
-        danger: true, disabled: !n.online,
-        confirm: `¿${ACTION_LABEL[a] || a} ${n.id}${isSelf ? " (este equipo)" : ""}?`,
-      }));
+      }, { danger: true, confirm: `¿${ACTION_LABEL[a] || a} ${n.id}${isSelf ? " (este equipo)" : ""}?` }));
     }
   }
   if (!isSelf) {
@@ -279,11 +277,10 @@ function renderNodes(d) {
   selfId = me.id;
   const list = [{ ...me, ip: (me.ips || []).join(", "), mac: (me.macs || []).join(", "), can_stats: true }]
     .concat(d.nodes || []);
+  const anyRelays = list.some((n) => (n.relays || []).length);
   const rows = list.map((n) => {
     const isSelf = !!n.self;
-    const relays = (n.relays || []).map((r) => `${r.name}→${r.agent}: ${r.on ? "on" : "off"}`).join(", ");
-    const name = el("span", isSelf ? "ok-text" : "", n.id + (isSelf ? " (este)" : ""));
-    let idCell = name;
+    let idCell = el("span", isSelf ? "ok-text" : "", n.id + (isSelf ? " (este)" : ""));
     if (n.can_stats || isSelf) {
       const b = el("button", "", n.id + (isSelf ? " (este)" : ""));
       b.type = "button";
@@ -292,20 +289,29 @@ function renderNodes(d) {
       b.addEventListener("click", () => selectNode(isSelf ? "" : n.id));
       idCell = b;
     }
-    return [
+    // Equipo: modelo y sistema en una celda que puede partirse en dos lineas.
+    const equipo = el("span", "", n.model || "");
+    if (n.os) equipo.append(el("span", "dim", " · " + n.os));
+    const row = [
       { node: idCell },
       n.role === "controller" ? "esp32" : "agente",
       isSelf ? n.ip : `${n.ip}:${n.port}`,
       n.mac || "",
-      [n.model, n.os].filter(Boolean).join(" · "),
-      relays,
-      { text: n.online ? "online" : `offline · visto hace ${fmtAge(n.age_s)}`, cls: n.online ? "ok-text" : "warn-text" },
-      { node: actionsCell(n, isSelf) },
+      { node: equipo, cls: "wrap" },
     ];
+    if (anyRelays) {
+      const rel = el("span");
+      (n.relays || []).forEach((r) => rel.append(el("div", r.on ? "ok-text" : "dim", `${r.name} → ${r.agent}: ${r.on ? "on" : "off"}`)));
+      row.push({ node: rel });
+    }
+    row.push({ text: n.online ? "online" : `offline · ${fmtAge(n.age_s)}`, cls: n.online ? "ok-text" : "warn-text" },
+      { node: actionsCell(n, isSelf) });
+    return row;
   });
-  fillTable($("nodes"), [{ h: "id" }, { h: "tipo" }, { h: "dirección" }, { h: "mac" }, { h: "equipo" },
-    { h: "relés" }, { h: "estado" }, { h: "acciones" }], rows,
-  (i) => ((selected || selfId) === list[i].id ? "selected" : ""));
+  const cols = [{ h: "id" }, { h: "tipo" }, { h: "dirección" }, { h: "mac" }, { h: "equipo", cls: "wrap" }];
+  if (anyRelays) cols.push({ h: "relés" });
+  cols.push({ h: "estado" }, { h: "acciones" });
+  fillTable($("nodes"), cols, rows, (i) => ((selected || selfId) === list[i].id ? "selected" : ""));
   $("nodes-empty").textContent = (d.nodes || []).length ? "" : "buscando otros nodos en la LAN (UDP 8766)…";
 }
 

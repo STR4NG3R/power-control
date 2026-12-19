@@ -24,7 +24,7 @@ dist: clean
 		echo "==> $$name"; \
 		GOOS=$$os GOARCH=$$arch GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" \
 			-o $(DIST)/$$name/power-agent$$ext ./cmd/power-agent; \
-		cp README.md $(DIST)/$$name/; \
+		cp ../README.md ../README.es.md $(DIST)/$$name/; \
 		if [ "$$os" = windows ]; then (cd $(DIST) && zip -qr $$name.zip $$name); \
 		else tar -C $(DIST) -czf $(DIST)/$$name.tar.gz $$name; fi; \
 		rm -rf $(DIST)/$$name; \
